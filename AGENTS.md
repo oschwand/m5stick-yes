@@ -1,6 +1,6 @@
 # AGENTS.md
 
-BLE HID clicker firmware for the M5Stick-C. Two keys: the big front button (BtnA) sends `a` with hold-to-repeat, the small side button (BtnB) sends `ESC`. Appears as Bluetooth keyboard "M5Stick-Yes"; LCD shows connection and battery status.
+BLE HID clicker firmware for the **M5Stick-C Plus 1.1** (135×240 LCD, MPU6886 IMU). Two keys: the big front button (BtnA) sends `a` with hold-to-repeat, the small side button (BtnB) sends `ESC`. Appears as Bluetooth keyboard "M5Stick-Yes"; LCD shows connection and battery status.
 
 ## Commands
 
@@ -17,6 +17,8 @@ Serial note: `pio device monitor` requires an interactive TTY and fails when pip
 
 - `pio` is installed as a **uv tool** (`~/.local/share/uv/tools/platformio/bin/python3`). PlatformIO runs bundled tools like esptool with that interpreter, so their Python deps (e.g. `intelhex`) must be installed into the uv tool env. `~/.platformio/penv` exists but is **not** the interpreter in use; installing packages there has no effect.
 - Do not unpin `platform`. Unpinned `espressif32` resolves to the 55.x line (Arduino core 3.x), which removes the `m5stick-c` variant and breaks both libraries. The pin `espressif32@^6.12.0` (Arduino core 2.x) is load-bearing.
+- There is no `m5stick-cplus` board definition in espressif32 6.x: `board = m5stick-c` is correct for the Plus too (same ESP32-PICO, 4 MB flash).
+- The screen uses the driver bundled inside the M5StickCPlus library (no external TFT_eSPI dependency) and defaults to portrait 135×240; the firmware intentionally calls no `setRotation`.
 - The registry build of `t-vk/ESP32 BLE Keyboard` 0.3.2 defines `KEY_ESC` (the GitHub master docs say `KEY_ESC_`, which does not compile here).
 
 ## Keyboard layout gotcha
@@ -25,10 +27,11 @@ HID keyboards transmit QWERTY-based physical key codes; the host OS applies its 
 
 ## Power management (deep sleep + wake)
 
-- The SH200Q IMU interrupt pin is **not wired to the ESP32** on the M5Stick-C (confirmed by M5Stack staff on their forum). Instant wake-on-motion is hardware-impossible; it is emulated: after 5 s of stillness (`kIdleSleepMs`) the device deep-sleeps and a timer wakes it every 2 s (`kMotionPollUs`) to compare the accelerometer against the last sample (kept in `RTC_DATA_ATTR` vars). The IMU stays powered in deep sleep because `AXP192::SetSleep()` keeps the DCDC1 rail on. Wake latency is therefore up to 2 s — trade latency vs average current via `kMotionPollUs`.
-- On timer wake, `setup()` takes a fast path (`Wire1.begin(21,22)` + `M5.Imu.Init()` only, no `M5.begin()`/LCD/BLE) and goes back to sleep unless moved or a button is held.
-- BtnA (GPIO37) wakes instantly via EXT0. BtnB cannot: Arduino core 2.x EXT1 only offers `ALL_LOW`/`ANY_HIGH`, which cannot express "either of two active-low buttons", so BtnB is only caught by the 2 s timer poll. Do not try to combine EXT0 and EXT1 — IDF forbids using both at once.
-- Deep sleep resets the chip: every wake is a full reboot; BLE re-advertises and hosts reconnect on their own (1–3 s).
+- Unlike the plain M5Stick-C (whose SH200Q INT is **not** wired), the Plus wires the MPU6886 INT line to **GPIO35**. After 5 s of stillness (`kIdleSleepMs`) the device deep-sleeps with the MPU6886 in hardware wake-on-motion mode (`M5.Imu.enableWakeOnMotion(MPU6886::AFS_16G, kWomThresholdLsb)`); the active-low INT on GPIO35 wakes the ESP32 instantly via EXT0. `AXP192::SetSleep()` cuts the LCD/backlight/mic but keeps DCDC1, so the IMU keeps running.
+- A 30 s timer (`kSleepWatchdogUs`) remains as a watchdog: on timer wake, `setup()` takes a fast path (`Wire1.begin` + IMU only, no LCD/BLE) and re-sleeps unless a button is held or the accelerometer moved. This exists because a button press that does not jiggle the device (e.g. it lies on a desk) would never trip WOM.
+- **Scale gotcha**: awake mode the MPU runs at ±8g (`Init()` default, 4096 counts/g) but WOM mode reconfigures it to ±16g (2048 counts/g). Never compare an awake-mode baseline with a WOM-mode sample — that is why baselines are split: RAM vars (`n_last_*`) for awake polling, `RTC_DATA_ATTR` vars (`s_last_*`) for the sleep fast path.
+- BtnA/BtnB (GPIO37/39, active low) have no EXT wake of their own: EXT0 is single-pin (used by the IMU INT) and core 2.x EXT1 (`ALL_LOW`/`ANY_HIGH`) cannot express "either of two active-low buttons". Buttons wake via WOM jiggle or the 30 s watchdog.
+- Deep sleep resets the chip: every wake is a full reboot; BLE re-advertises and hosts reconnect on their own (1–3 s). `rtc_gpio_deinit(GPIO_NUM_35)` at the top of `setup()` releases the RTC routing after a wake.
 
 ## Configuration decisions
 
@@ -37,4 +40,4 @@ HID keyboards transmit QWERTY-based physical key codes; the host OS applies its 
 
 ## Layout
 
-`include/`, `lib/`, `test/` are empty PlatformIO scaffold (README placeholders only, no tests). Library versions are pinned in `platformio.ini` (`M5StickC@^0.2.5`, `ESP32 BLE Keyboard@^0.3.2`).
+`include/`, `lib/`, `test/` are empty PlatformIO scaffold (README placeholders only, no tests). Library versions are pinned in `platformio.ini` (`M5StickCPlus@^0.1.1`, `ESP32 BLE Keyboard@^0.3.2`).

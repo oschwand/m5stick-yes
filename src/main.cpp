@@ -1,6 +1,7 @@
 #include <BleKeyboard.h>
-#include <M5StickC.h>
+#include <M5StickCPlus.h>
 #include <driver/gpio.h>
+#include <driver/rtc_io.h>
 #include <esp_sleep.h>
 
 // ---------------------------------------------------------------------------
@@ -13,16 +14,20 @@
 #define LAYOUT_AZERTY 1
 #define HOST_LAYOUT LAYOUT_AZERTY
 
+// Motionless time before the device enters deep sleep (ms)
+#define IDLE_SLEEP_MS 15000
+
 // ---------------------------------------------------------------------------
-// Motion sleep
+// Motion sleep (M5Stick-C Plus: MPU6886 INT is wired to GPIO35)
 // ---------------------------------------------------------------------------
-// The SH200Q interrupt pin is NOT wired to the ESP32 on the M5Stick-C, so
-// wake-on-motion must be emulated: deep sleep with periodic timer wakes that
-// compare the accelerometer against the last sample (the IMU stays powered in
-// deep sleep on the DCDC1 rail). Wake latency is up to kMotionPollUs.
-constexpr uint32_t kIdleSleepMs = 5000;      // motionless time before deep sleep
-constexpr uint64_t kMotionPollUs = 2000000;  // motion-check interval while asleep
-constexpr int16_t kMotionThreshold = 600;    // ADC counts; +/-4g range = 8192 counts/g
+// After IDLE_SLEEP_MS of stillness the device deep-sleeps with the MPU6886 in
+// hardware wake-on-motion (WOM) mode; its interrupt (active low, GPIO35)
+// wakes the ESP32 instantly on movement. A slow timer poll remains as a
+// watchdog for button presses that do not jiggle the device enough to trip
+// WOM (e.g. pressing while it lies on a desk).
+constexpr uint32_t kSleepWatchdogUs = 30000000;  // sleep poll interval (30 s)
+constexpr int16_t kMotionThreshold = 300;     // awake ADC counts; +/-8g = 4096 counts/g
+constexpr uint8_t kWomThresholdLsb = 20;      // WOM LSBs at +/-16g = 2048 counts/g (~10 mg)
 
 namespace {
 
@@ -40,7 +45,14 @@ bool was_connected = false;
 bool imu_ok = false;
 uint32_t last_activity_ms = 0;
 
-// Survive deep sleep: baseline sample for the motion comparison.
+// Awake-mode motion baseline (RAM only; scale is the Init() default +/-8g).
+int16_t n_last_ax = 0;
+int16_t n_last_ay = 0;
+int16_t n_last_az = 0;
+
+// Sleep-mode baseline kept across deep sleep cycles. Different scale: while
+// asleep the MPU runs in WOM mode at +/-16g, so baselines from awake mode
+// (or vice versa) must never be compared.
 RTC_DATA_ATTR int16_t s_last_ax = 0;
 RTC_DATA_ATTR int16_t s_last_ay = 0;
 RTC_DATA_ATTR int16_t s_last_az = 0;
@@ -61,8 +73,8 @@ uint8_t battery_percent() {
 void push_battery_level() {
   const uint8_t percent = battery_percent();
   ble_keyboard.setBatteryLevel(percent);
-  M5.Lcd.setCursor(0, 56);
-  M5.Lcd.printf("BAT: %3u%%", percent);
+  M5.Lcd.setCursor(103, 0);  // top-right, right-aligned in 4 chars
+  M5.Lcd.printf("%3u%%", percent);
 }
 
 void draw_ui() {
@@ -71,75 +83,78 @@ void draw_ui() {
   M5.Lcd.setTextSize(2);
   M5.Lcd.setCursor(0, 0);
   M5.Lcd.println("M5 YES");
-  M5.Lcd.println("Big:a  Side:ESC");
+  M5.Lcd.setCursor(0, 32);
+  M5.Lcd.println("Big: a");
+  M5.Lcd.println("Side: ESC");
 }
 
 void update_connection_line(bool connected) {
-  M5.Lcd.setCursor(0, 40);
+  M5.Lcd.setCursor(0, 64);
   M5.Lcd.printf("BLE: %s", connected ? "OK " : "...");
 }
 
-bool moved(int16_t ax, int16_t ay, int16_t az) {
-  return !s_have_last || abs(ax - s_last_ax) > kMotionThreshold ||
-         abs(ay - s_last_ay) > kMotionThreshold || abs(az - s_last_az) > kMotionThreshold;
-}
-
-void remember_sample(int16_t ax, int16_t ay, int16_t az) {
-  s_last_ax = ax;
-  s_last_ay = ay;
-  s_last_az = az;
-  s_have_last = true;
+bool awake_moved(int16_t ax, int16_t ay, int16_t az) {
+  return abs(ax - n_last_ax) > kMotionThreshold || abs(ay - n_last_ay) > kMotionThreshold ||
+         abs(az - n_last_az) > kMotionThreshold;
 }
 
 void arm_wake_sources() {
-  // BtnA (GPIO37, active low) wakes instantly via EXT0. EXT1 cannot express
-  // "either of two active-low buttons" on this core (ALL_LOW/ANY_HIGH only),
-  // so BtnB and motion are caught by the periodic timer wake.
-  gpio_pullup_en(GPIO_NUM_37);
-  gpio_pulldown_dis(GPIO_NUM_37);
-  esp_sleep_enable_ext0_wakeup(GPIO_NUM_37, 0);
-  esp_sleep_enable_timer_wakeup(kMotionPollUs);
-  // Keep RTC peripherals on so the button pullup stays alive in deep sleep.
+  // MPU6886 WOM interrupt: active low on GPIO35 (wired on the StickC Plus).
+  rtc_gpio_pullup_en(GPIO_NUM_35);
+  rtc_gpio_pulldown_dis(GPIO_NUM_35);
+  esp_sleep_enable_ext0_wakeup(GPIO_NUM_35, 0);
+  // Watchdog poll for buttons that do not trip WOM.
+  esp_sleep_enable_timer_wakeup(kSleepWatchdogUs);
   esp_sleep_pd_config(ESP_PD_DOMAIN_RTC_PERIPH, ESP_PD_OPTION_ON);
 }
 
 void enter_deep_sleep() {
-  int16_t ax, ay, az;
-  M5.Imu.getAccelAdc(&ax, &ay, &az);
-  remember_sample(ax, ay, az);
-  arm_wake_sources();
-  M5.Axp.SetSleep();  // backlight/LCD/mic off; DCDC1 (IMU) stays on
+  M5.Imu.enableWakeOnMotion(MPU6886::AFS_16G, kWomThresholdLsb);
+  s_have_last = false;  // awake-mode baselines are invalid in WOM scale
+  M5.Axp.SetSleep();    // backlight/LCD/mic off; DCDC1 (IMU) stays on
   Serial.println("entering deep sleep");
+  arm_wake_sources();
   esp_deep_sleep_start();
 }
 
 }  // namespace
 
 void setup() {
-  // Fast path: periodic timer wake from deep sleep. If the stick has not
-  // moved, go straight back to sleep without booting BLE/LCD.
+  rtc_gpio_deinit(GPIO_NUM_35);  // release RTC routing after a deep-sleep wake
+
+  // Fast path: watchdog timer wake from deep sleep. If no button is held and
+  // the accelerometer (still in WOM mode) has not moved, go back to sleep
+  // without booting BLE/LCD.
   if (esp_sleep_get_wakeup_cause() == ESP_SLEEP_WAKEUP_TIMER) {
     Wire1.begin(21, 22);  // internal peripheral bus (IMU, AXP, RTC)
     if (M5.Imu.Init() == 0) {
       int16_t ax, ay, az;
       M5.Imu.getAccelAdc(&ax, &ay, &az);
-      const bool button_held = [] {
-        pinMode(39, INPUT_PULLUP);  // 37 already has its RTC pullup from EXT0
-        return digitalRead(37) == LOW || digitalRead(39) == LOW;
-      }();
-      if (!button_held && !moved(ax, ay, az)) {
-        remember_sample(ax, ay, az);
+      pinMode(39, INPUT_PULLUP);  // 37 keeps its RTC pullup from the ESP boot
+      const bool button_held = digitalRead(37) == LOW || digitalRead(39) == LOW;
+      const bool moved = s_have_last &&
+                         (abs(ax - s_last_ax) > kMotionThreshold ||
+                          abs(ay - s_last_ay) > kMotionThreshold ||
+                          abs(az - s_last_az) > kMotionThreshold);
+      if (!button_held && !moved) {
+        s_last_ax = ax;
+        s_last_ay = ay;
+        s_last_az = az;
+        s_have_last = true;
         arm_wake_sources();
         esp_deep_sleep_start();  // does not return
       }
     }
-    s_have_last = false;  // moved/button (or no IMU): fall through to full boot
+    // Motion or button (or no IMU): fall through to full boot
   }
 
   M5.begin();
-  M5.Lcd.setRotation(3);
   imu_ok = M5.Imu.Init() == 0;
+  if (imu_ok) {
+    M5.Imu.getAccelAdc(&n_last_ax, &n_last_ay, &n_last_az);
+  }
   draw_ui();
+  push_battery_level();
   update_connection_line(false);
   ble_keyboard.begin();
   last_activity_ms = millis();
@@ -157,11 +172,13 @@ void loop() {
   if (imu_ok) {
     int16_t ax, ay, az;
     M5.Imu.getAccelAdc(&ax, &ay, &az);
-    if (moved(ax, ay, az)) {
+    if (awake_moved(ax, ay, az)) {
       last_activity_ms = millis();
     }
-    remember_sample(ax, ay, az);
-    if (millis() - last_activity_ms >= kIdleSleepMs) {
+    n_last_ax = ax;
+    n_last_ay = ay;
+    n_last_az = az;
+    if (millis() - last_activity_ms >= IDLE_SLEEP_MS) {
       enter_deep_sleep();
     }
   }
@@ -177,9 +194,7 @@ void loop() {
 
   if (millis() - last_battery_update >= kBatteryUpdateMs) {
     last_battery_update = millis();
-    if (connected) {
-      push_battery_level();
-    }
+    push_battery_level();
   }
 
   // Big front button (BtnA): big-button key, with auto-repeat while held
