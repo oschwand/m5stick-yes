@@ -23,6 +23,13 @@ Serial note: `pio device monitor` requires an interactive TTY and fails when pip
 
 HID keyboards transmit QWERTY-based physical key codes; the host OS applies its own layout on top. Sending HID `'a'` to an AZERTY host types `q`. `HOST_LAYOUT` (a `#define` at the top of `src/main.cpp`) selects `LAYOUT_AZERTY` or `LAYOUT_QWERTY` and translates the big-button character accordingly (`kBigButtonKey` is `'q'` under AZERTY so it lands as `a`). Any future key additions need the same position-vs-glyph translation. Control usages like `KEY_ESC` are layout-independent.
 
+## Power management (deep sleep + wake)
+
+- The SH200Q IMU interrupt pin is **not wired to the ESP32** on the M5Stick-C (confirmed by M5Stack staff on their forum). Instant wake-on-motion is hardware-impossible; it is emulated: after 5 s of stillness (`kIdleSleepMs`) the device deep-sleeps and a timer wakes it every 2 s (`kMotionPollUs`) to compare the accelerometer against the last sample (kept in `RTC_DATA_ATTR` vars). The IMU stays powered in deep sleep because `AXP192::SetSleep()` keeps the DCDC1 rail on. Wake latency is therefore up to 2 s — trade latency vs average current via `kMotionPollUs`.
+- On timer wake, `setup()` takes a fast path (`Wire1.begin(21,22)` + `M5.Imu.Init()` only, no `M5.begin()`/LCD/BLE) and goes back to sleep unless moved or a button is held.
+- BtnA (GPIO37) wakes instantly via EXT0. BtnB cannot: Arduino core 2.x EXT1 only offers `ALL_LOW`/`ANY_HIGH`, which cannot express "either of two active-low buttons", so BtnB is only caught by the 2 s timer poll. Do not try to combine EXT0 and EXT1 — IDF forbids using both at once.
+- Deep sleep resets the chip: every wake is a full reboot; BLE re-advertises and hosts reconnect on their own (1–3 s).
+
 ## Configuration decisions
 
 - `board_build.partitions = huge_app.csv`: Bluedroid BLE + M5StickC lib produce ~1.2 MB firmware; huge_app gives a 3 MB app partition (no OTA/FS, not needed here).
