@@ -75,25 +75,28 @@ void push_battery_level() {
   ble_keyboard.setBatteryLevel(percent);
   char buf[8];
   snprintf(buf, sizeof(buf), "%u%%", percent);
-  M5.Lcd.fillRect(0, 28, M5.Lcd.width(), 16, TFT_BLACK);
-  M5.Lcd.setCursor((M5.Lcd.width() - (int)strlen(buf) * 8) / 2, 28);
+  M5.Lcd.setTextSize(2);
+  M5.Lcd.fillRect(0, 34, M5.Lcd.width(), 16, TFT_BLACK);
+  M5.Lcd.setCursor((M5.Lcd.width() - M5.Lcd.textWidth(buf)) / 2, 34);
   M5.Lcd.print(buf);
 }
 
 void draw_ui() {
   M5.Lcd.fillScreen(TFT_BLACK);
   M5.Lcd.setTextColor(TFT_WHITE, TFT_BLACK);
-  M5.Lcd.setTextSize(2);
-  M5.Lcd.setCursor((M5.Lcd.width() - 6 * 8) / 2, 8);  // "M5 YES"
+  M5.Lcd.setTextSize(3);
+  M5.Lcd.setCursor((M5.Lcd.width() - M5.Lcd.textWidth("M5 YES")) / 2, 6);
   M5.Lcd.println("M5 YES");
-  M5.Lcd.setCursor((M5.Lcd.width() - 6 * 8) / 2, 196);
+  M5.Lcd.setTextSize(2);
+  M5.Lcd.setCursor((M5.Lcd.width() - M5.Lcd.textWidth("Big: a")) / 2, 196);
   M5.Lcd.println("Big: a");
-  M5.Lcd.setCursor((M5.Lcd.width() - 9 * 8) / 2, 214);
+  M5.Lcd.setCursor((M5.Lcd.width() - M5.Lcd.textWidth("Side: ESC")) / 2, 214);
   M5.Lcd.println("Side: ESC");
 }
 
 void update_connection_line(bool connected) {
-  M5.Lcd.setCursor((M5.Lcd.width() - 8 * 8) / 2, 112);  // vertical middle
+  M5.Lcd.setTextSize(2);
+  M5.Lcd.setCursor((M5.Lcd.width() - M5.Lcd.textWidth("BLE: ...")) / 2, 112);  // vertical middle
   M5.Lcd.printf("BLE: %s", connected ? "OK " : "...");
 }
 
