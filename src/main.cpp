@@ -22,10 +22,7 @@
 // ---------------------------------------------------------------------------
 // After IDLE_SLEEP_MS of stillness the device deep-sleeps with the MPU6886 in
 // hardware wake-on-motion (WOM) mode; its interrupt (active low, GPIO35)
-// wakes the ESP32 instantly on movement. A slow timer poll remains as a
-// watchdog for button presses that do not jiggle the device enough to trip
-// WOM (e.g. pressing while it lies on a desk).
-constexpr uint32_t kSleepWatchdogUs = 30000000;  // sleep poll interval (30 s)
+// wakes the ESP32 instantly on movement.
 constexpr int16_t kMotionThreshold = 300;     // awake ADC counts; +/-8g = 4096 counts/g
 constexpr uint8_t kWomThresholdLsb = 20;      // WOM LSBs at +/-16g = 2048 counts/g (~10 mg)
 
@@ -49,14 +46,6 @@ uint32_t last_activity_ms = 0;
 int16_t n_last_ax = 0;
 int16_t n_last_ay = 0;
 int16_t n_last_az = 0;
-
-// Sleep-mode baseline kept across deep sleep cycles. Different scale: while
-// asleep the MPU runs in WOM mode at +/-16g, so baselines from awake mode
-// (or vice versa) must never be compared.
-RTC_DATA_ATTR int16_t s_last_ax = 0;
-RTC_DATA_ATTR int16_t s_last_ay = 0;
-RTC_DATA_ATTR int16_t s_last_az = 0;
-RTC_DATA_ATTR bool s_have_last = false;
 
 #if HOST_LAYOUT == LAYOUT_AZERTY
 constexpr uint8_t kBigButtonKey = 'q';  // HID 'q' code lands as 'a' on AZERTY hosts
@@ -110,15 +99,12 @@ void arm_wake_sources() {
   rtc_gpio_pullup_en(GPIO_NUM_35);
   rtc_gpio_pulldown_dis(GPIO_NUM_35);
   esp_sleep_enable_ext0_wakeup(GPIO_NUM_35, 0);
-  // Watchdog poll for buttons that do not trip WOM.
-  esp_sleep_enable_timer_wakeup(kSleepWatchdogUs);
   esp_sleep_pd_config(ESP_PD_DOMAIN_RTC_PERIPH, ESP_PD_OPTION_ON);
 }
 
 void enter_deep_sleep() {
   M5.Imu.enableWakeOnMotion(MPU6886::AFS_16G, kWomThresholdLsb);
-  s_have_last = false;  // awake-mode baselines are invalid in WOM scale
-  M5.Axp.SetSleep();    // backlight/LCD/mic off; DCDC1 (IMU) stays on
+  M5.Axp.SetSleep();  // backlight/LCD/mic off; DCDC1 (IMU) stays on
   Serial.println("entering deep sleep");
   arm_wake_sources();
   esp_deep_sleep_start();
@@ -129,33 +115,14 @@ void enter_deep_sleep() {
 void setup() {
   rtc_gpio_deinit(GPIO_NUM_35);  // release RTC routing after a deep-sleep wake
 
-  // Fast path: watchdog timer wake from deep sleep. If no button is held and
-  // the accelerometer (still in WOM mode) has not moved, go back to sleep
-  // without booting BLE/LCD.
-  if (esp_sleep_get_wakeup_cause() == ESP_SLEEP_WAKEUP_TIMER) {
-    Wire1.begin(21, 22);  // internal peripheral bus (IMU, AXP, RTC)
-    if (M5.Imu.Init() == 0) {
-      int16_t ax, ay, az;
-      M5.Imu.getAccelAdc(&ax, &ay, &az);
-      pinMode(39, INPUT_PULLUP);  // 37 keeps its RTC pullup from the ESP boot
-      const bool button_held = digitalRead(37) == LOW || digitalRead(39) == LOW;
-      const bool moved = s_have_last &&
-                         (abs(ax - s_last_ax) > kMotionThreshold ||
-                          abs(ay - s_last_ay) > kMotionThreshold ||
-                          abs(az - s_last_az) > kMotionThreshold);
-      if (!button_held && !moved) {
-        s_last_ax = ax;
-        s_last_ay = ay;
-        s_last_az = az;
-        s_have_last = true;
-        arm_wake_sources();
-        esp_deep_sleep_start();  // does not return
-      }
-    }
-    // Motion or button (or no IMU): fall through to full boot
-  }
-
-  M5.begin();
+  // Boot with the LCD skipped: M5.begin's AXP init re-enables the backlight
+  // before the panel is initialized, which flashes garbage on wake. Turn the
+  // backlight back off, draw the whole UI, then reveal it.
+  Wire1.begin(21, 22);
+  M5.Axp.SetLDO2(false);
+  M5.begin(false, true, true);
+  M5.Axp.SetLDO2(false);  // Axp.begin() just OR-ed the backlight on again
+  M5.Lcd.begin();         // panel init + fillScreen(black)
   imu_ok = M5.Imu.Init() == 0;
   if (imu_ok) {
     M5.Imu.getAccelAdc(&n_last_ax, &n_last_ay, &n_last_az);
@@ -163,6 +130,7 @@ void setup() {
   draw_ui();
   push_battery_level();
   update_connection_line(false);
+  M5.Axp.SetLDO2(true);  // reveal the fully drawn UI
   ble_keyboard.begin();
   last_activity_ms = millis();
 }
@@ -175,7 +143,7 @@ void loop() {
   }
 
   // Motion tracking: any acceleration jump resets the idle timer, and deep
-  // sleep after kIdleSleepMs of stillness.
+  // sleep after IDLE_SLEEP_MS of stillness.
   if (imu_ok) {
     int16_t ax, ay, az;
     M5.Imu.getAccelAdc(&ax, &ay, &az);
