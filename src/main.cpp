@@ -30,12 +30,10 @@ namespace {
 
 BleKeyboard ble_keyboard("M5Stick-Yes", "M5Stack", 100);
 
-constexpr uint32_t kRepeatDelayMs = 400;     // hold before big-button auto-repeat starts
-constexpr uint32_t kRepeatIntervalMs = 150;  // big-button repeat rate while held
+constexpr uint32_t kLongPressMs = 500;       // big-button hold that selects the macro
 constexpr uint32_t kBatteryUpdateMs = 60000;
 
 uint32_t big_press_start = 0;
-uint32_t big_last_send = 0;
 uint32_t last_battery_update = 0;
 bool was_connected = false;
 
@@ -77,8 +75,10 @@ void draw_ui() {
   M5.Lcd.setCursor((M5.Lcd.width() - M5.Lcd.textWidth("M5 YES")) / 2, 6);
   M5.Lcd.println("M5 YES");
   M5.Lcd.setTextSize(2);
-  M5.Lcd.setCursor((M5.Lcd.width() - M5.Lcd.textWidth("Big: a")) / 2, 196);
+  M5.Lcd.setCursor((M5.Lcd.width() - M5.Lcd.textWidth("Big: a")) / 2, 178);
   M5.Lcd.println("Big: a");
+  M5.Lcd.setCursor((M5.Lcd.width() - M5.Lcd.textWidth("Hold: macro")) / 2, 196);
+  M5.Lcd.println("Hold: macro");
   M5.Lcd.setCursor((M5.Lcd.width() - M5.Lcd.textWidth("Side: ESC")) / 2, 214);
   M5.Lcd.println("Side: ESC");
 }
@@ -92,6 +92,18 @@ void update_connection_line(bool connected) {
 bool awake_moved(int16_t ax, int16_t ay, int16_t az) {
   return abs(ax - n_last_ax) > kMotionThreshold || abs(ay - n_last_ay) > kMotionThreshold ||
          abs(az - n_last_az) > kMotionThreshold;
+}
+
+// Long-press macro (tmux-style prefix + binding). 'g' and 'b' sit on the same
+// physical keys in QWERTY and AZERTY, so they need no layout translation;
+// Ctrl and Enter are layout-independent usages.
+void send_big_button_macro() {
+  ble_keyboard.press(KEY_LEFT_CTRL);
+  ble_keyboard.write('b');
+  ble_keyboard.release(KEY_LEFT_CTRL);
+  ble_keyboard.write('g');
+  ble_keyboard.write('b');
+  ble_keyboard.write(KEY_RETURN);
 }
 
 void arm_wake_sources() {
@@ -172,24 +184,20 @@ void loop() {
     push_battery_level();
   }
 
-  // Big front button (BtnA): big-button key, with auto-repeat while held
+  // Big front button (BtnA): tap sends the big-button key, hold sends the
+  // macro. Both fire on release so a press is never sent early.
   if (M5.BtnA.wasPressed()) {
     big_press_start = millis();
-    big_last_send = millis();
-    if (connected) {
+  } else if (M5.BtnA.wasReleased() && connected) {
+    if (millis() - big_press_start >= kLongPressMs) {
+      send_big_button_macro();
+    } else {
       ble_keyboard.write(kBigButtonKey);
-    }
-  } else if (M5.BtnA.isPressed() && connected) {
-    const uint32_t now = millis();
-    if (now - big_press_start >= kRepeatDelayMs &&
-        now - big_last_send >= kRepeatIntervalMs) {
-      ble_keyboard.write(kBigButtonKey);
-      big_last_send = now;
     }
   }
 
-  // Small side button (BtnB): Escape, single shot
-  if (M5.BtnB.wasPressed() && connected) {
+  // Small side button (BtnB): Escape, single shot on release
+  if (M5.BtnB.wasReleased() && connected) {
     ble_keyboard.write(KEY_ESC);
   }
 
