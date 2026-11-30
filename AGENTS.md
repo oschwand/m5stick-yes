@@ -37,10 +37,15 @@ Serving needs a secure context for Web Serial: `python3 -m http.server -d web` f
 - The registry build of `t-vk/ESP32 BLE Keyboard` 0.3.2 defines `KEY_ESC` (the GitHub master docs say `KEY_ESC_`, which does not compile here). It compiles for ESP32-S3 too.
 - **StickS3 libs must come from GitHub, not the registry**: board support (`board_M5StickS3`, PM1, BMI270 axis remap) lives in the new M5Unified **0.3.x line** (M5's docs require ≥ 0.2.12), which is not what the registry name resolves to. `platformio.ini` pins the GitHub URLs. M5GFX must be an explicit `lib_dep` — LDF does not discover it through M5Unified's include chain.
 - StickS3 env uses `board = esp32-s3-devkitc-1` (M5's own recommended setup; there is no sticks3 board def in espressif32 6.x), `default_8MB.csv` partitions and `qio_opi` memory type (flash QIO, 8 MB octal PSRAM).
+- **StickS3 BLE pairing mode**: the t-vK library requests Secure-Connections+MITM bonding (`ESP_LE_AUTH_REQ_SC_MITM_BOND`, BleKeyboard.cpp line 130). Windows 11 negotiates that badly against the ESP32-S3 and flaps the connection in a fast connect/disconnect loop (library issues #330/#304) — the same request pairs fine on the C Plus's classic ESP32. `setup()` therefore overrides the GAP auth mode to `ESP_LE_AUTH_BOND` (Just Works bonding + encryption) **after** `ble_keyboard.begin()`; `BLESecurity::setAuthenticationMode` sets a global parameter, so the late call wins. Changing the mode requires forgetting + re-pairing the device on the host. If BLE keeps dropping on the S3 despite this, check the hardware-radio reports (some early StickS3 units have a weak radio: community topic 8409).
 
 ## Keyboard layout gotcha
 
 HID keyboards transmit QWERTY-based physical key codes; the host OS applies its own layout on top. Sending HID `'a'` to an AZERTY host types `q`. `HOST_LAYOUT` (a `#define` at the top of `src/main.cpp`) selects `LAYOUT_AZERTY` or `LAYOUT_QWERTY` and translates the big-button character accordingly (`kBigButtonKey` is `'q'` under AZERTY so it lands as `a`). Any future key additions need the same position-vs-glyph translation (the macro's `g`/`b` sit on identical physical keys in both layouts, so they needed none). Control usages like `KEY_ESC`, `KEY_RETURN` and the Ctrl modifier are layout-independent.
+
+## Fleet gotcha: unique BLE names per stick
+
+All sticks ship with identical firmware and therefore an identical BLE identity: same name, GATT profile, HID report map and PnP VID/PID — only the factory MAC differs. The link layer is per-address and fine, but **hosts conflate identically named HID devices**: with several clickers paired to one host, typically only one stays usable and a same-named device may not even appear in a pairing scan (documented across ZMK, Home Assistant and Android reports on duplicate keyboard names). `setup()` therefore builds the BLE name from the BT MAC (`M5Stick-Yes-XXXX`, last two MAC bytes) and constructs the `BleKeyboard` object there (global pointer, not object). Changing a device's name requires forgetting + re-pairing it on the host.
 
 ## Power management (deep sleep + wake)
 

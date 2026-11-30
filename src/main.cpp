@@ -1,4 +1,5 @@
 #include <BleKeyboard.h>
+#include <esp_mac.h>
 
 #if defined(BOARD_M5STICK_S3)
 // M5Stack StickS3 (ESP32-S3): M5Unified + M5PM1 + SparkFun BMI270 driver.
@@ -6,6 +7,7 @@
 #include <M5PM1.h>
 #include <Wire.h>
 #include "SparkFun_BMI270_Arduino_Library.h"
+#include <BLESecurity.h>
 #else
 // M5Stick-C Plus 1.1 (ESP32): M5StickCPlus library.
 #include <M5StickCPlus.h>
@@ -47,7 +49,8 @@ constexpr uint8_t kWomThresholdLsb = 20;     // WOM LSBs at +/-16g = 2048 counts
 
 namespace {
 
-BleKeyboard ble_keyboard("M5Stick-Yes", "M5Stack", 100);
+// Constructed in setup() with a per-device BLE name (unique per stick).
+BleKeyboard* ble_keyboard = nullptr;
 
 constexpr uint16_t kColorBlack = 0x0000;  // RGB565, same on both display stacks
 constexpr uint16_t kColorWhite = 0xFFFF;
@@ -97,7 +100,7 @@ uint8_t battery_percent() {
 
 void push_battery_level() {
   const uint8_t percent = battery_percent();
-  ble_keyboard.setBatteryLevel(percent);
+  ble_keyboard->setBatteryLevel(percent);
   char buf[8];
   snprintf(buf, sizeof(buf), "%u%%", percent);
   M5.Lcd.setTextSize(2);
@@ -143,12 +146,12 @@ bool awake_moved(int16_t ax, int16_t ay, int16_t az) {
 // physical keys in QWERTY and AZERTY, so they need no layout translation;
 // Ctrl and Enter are layout-independent usages.
 void send_big_button_macro() {
-  ble_keyboard.press(KEY_LEFT_CTRL);
-  ble_keyboard.write('b');
-  ble_keyboard.release(KEY_LEFT_CTRL);
-  ble_keyboard.write('g');
-  ble_keyboard.write('b');
-  ble_keyboard.write(KEY_RETURN);
+  ble_keyboard->press(KEY_LEFT_CTRL);
+  ble_keyboard->write('b');
+  ble_keyboard->release(KEY_LEFT_CTRL);
+  ble_keyboard->write('g');
+  ble_keyboard->write('b');
+  ble_keyboard->write(KEY_RETURN);
 }
 
 #if defined(BOARD_M5STICK_S3)
@@ -252,7 +255,32 @@ void setup() {
   update_connection_line(false);
   M5.Axp.SetLDO2(true);  // reveal the fully drawn UI
 #endif
-  ble_keyboard.begin();
+  // All sticks run the same firmware and therefore advertise the same BLE
+  // name, GATT profile, HID report map and PnP VID/PID; only the factory MAC
+  // differs. Hosts key bonds on the address, but their pairing scans, device
+  // lists and auto-reconnect helpers conflate identically named HID devices
+  // (several of them connected at once: typically only one ends up usable,
+  // and a second same-named device may not even show up in a pairing scan;
+  // see the ZMK / Home Assistant reports on duplicate keyboard names). Give
+  // each stick a name unique to its BLE MAC so a fleet never collides.
+  uint8_t bt_mac[6];
+  esp_read_mac(bt_mac, ESP_MAC_BT);
+  char device_name[24];
+  snprintf(device_name, sizeof(device_name), "M5Stick-Yes-%02X%02X", bt_mac[4], bt_mac[5]);
+  ble_keyboard = new BleKeyboard(device_name, "M5Stack", 100);
+  ble_keyboard->begin();
+#if defined(BOARD_M5STICK_S3)
+  // The t-vK library requests Secure-Connections+MITM bonding (BleKeyboard.cpp
+  // line 130). Windows 11 negotiates that badly against the ESP32-S3 stack and
+  // flaps the connection in a fast connect/disconnect loop (library issues
+  // #330 and #304); the same code pairs fine on the C Plus's ESP32. Fall back
+  // to plain bonding (Just Works + encryption), which is what consumer BLE
+  // keyboards use and stays stable on every host in those threads. BLESecurity
+  // sets a global GAP parameter, so this call after begin() overrides the
+  // library's value. Hosts must forget the device and re-pair once.
+  BLESecurity ble_security;
+  ble_security.setAuthenticationMode(ESP_LE_AUTH_BOND);
+#endif
   last_activity_ms = millis();
 }
 
@@ -294,7 +322,7 @@ void loop() {
   }
 #endif
 
-  const bool connected = ble_keyboard.isConnected();
+  const bool connected = ble_keyboard->isConnected();
   if (connected != was_connected) {
     was_connected = connected;
     update_connection_line(connected);
@@ -316,13 +344,13 @@ void loop() {
     if (millis() - big_press_start >= kLongPressMs) {
       send_big_button_macro();
     } else {
-      ble_keyboard.write(kBigButtonKey);
+      ble_keyboard->write(kBigButtonKey);
     }
   }
 
   // Small side button (BtnB): Escape, single shot on release
   if (M5.BtnB.wasReleased() && connected) {
-    ble_keyboard.write(KEY_ESC);
+    ble_keyboard->write(KEY_ESC);
   }
 
   delay(10);
