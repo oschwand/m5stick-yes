@@ -6,7 +6,7 @@
 # localhost for testing (e.g. `python -m http.server -d web 8000`).
 set -eu
 
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")"
 
 # Capture the version before this script dirties the tree, so a clean
 # checkout of a tagged commit stamps "vX.Y.Z" instead of "vX.Y.Z-dirty".

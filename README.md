@@ -66,7 +66,7 @@ Requires PlatformIO. `pio run` builds both environments.
 pio run                                # build both targets
 pio run -e m5stick-c -t upload         # flash a C Plus (CP210x, /dev/ttyUSB0)
 pio run -e m5stack-sticks3 -t upload   # flash a StickS3 (USB-CDC, /dev/ttyACM0)
-web/sync-firmware.sh                   # rebuild + refresh the web flasher images
+./sync-firmware.sh                     # rebuild + refresh the web flasher images
 ```
 
 Library versions are pinned in `platformio.ini`.

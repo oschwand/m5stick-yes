@@ -8,7 +8,7 @@ BLE HID clicker firmware with **two targets**: the **M5Stick-C Plus 1.1** (ESP32
 pio run                                # build both targets (env m5stick-c + m5stack-sticks3)
 pio run -e m5stick-c -t upload         # flash a C Plus    (/dev/ttyUSB0, CP210x)
 pio run -e m5stack-sticks3 -t upload   # flash a StickS3   (/dev/ttyACM0, native USB-CDC)
-web/sync-firmware.sh                   # build both + refresh the web flasher images and manifests
+./sync-firmware.sh                     # build both + refresh the web flasher images and manifests
 ```
 
 **Never run `pio run -t upload` or any serial monitor yourself.** The owner flashes and monitors the device manually. Build only (`pio run`) to verify changes.
@@ -21,7 +21,7 @@ Diagnostics over serial (`monitor_speed = 115200`): `setup()` prints `[boot] <bo
 
 `web/` is a browser-based initial flasher: `index.html` with an `<esp-web-install-button>` (ESP Web Tools loaded from the unpkg CDN). **The page asks the user to pick the device model first** (C Plus 1.1 vs StickS3); the choice sets the button's `manifest` attribute (attribute + property, whichever the component build reads) to `manifest-m5stick-c-plus.json` or `manifest-sticks3.json`, remembers it in `localStorage`, and updates the serial-port hint. Picking the wrong model is safe: each manifest carries one `chipFamily` (`ESP32` vs `ESP32-S3`) and ESP Web Tools checks the actual chip of the connected device before writing.
 
-Run `web/sync-firmware.sh` after any firmware change: it builds both envs, runs `esptool merge_bin` (with the uv-tool interpreter — see gotcha above) twice, and stamps `git describe` into both manifests' `version`. The merge step is required: ESP Web Tools writes raw bytes and cannot patch per-part image-header flash mode/freq/size the way CLI esptool does on upload. The two merges differ:
+Run `./sync-firmware.sh` (repo root; `web/` holds only the flasher's build artifacts) after any firmware change: it builds both envs, runs `esptool merge_bin` (with the uv-tool interpreter — see gotcha above) twice, and stamps `git describe` into both manifests' `version`. The merge step is required: ESP Web Tools writes raw bytes and cannot patch per-part image-header flash mode/freq/size the way CLI esptool does on upload. The two merges differ:
 
 - **C Plus** (`--chip esp32`): bootloader@0x1000 + partitions@0x8000 + boot_app0@0xe000 + firmware@0x10000, headers patched to DIO/40 MHz/4 MB → `web/firmware-m5stick-c-plus.bin`.
 - **StickS3** (`--chip esp32s3`): same layout except **bootloader at 0x0**; flash params are kept from the built image (exactly what CLI esptool writes) → `web/firmware-sticks3.bin`.
