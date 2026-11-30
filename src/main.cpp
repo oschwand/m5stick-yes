@@ -115,6 +115,17 @@ void draw_ui() {
   M5.Lcd.setTextSize(3);
   M5.Lcd.setCursor((M5.Lcd.width() - M5.Lcd.textWidth("M5 YES")) / 2, 6);
   M5.Lcd.println("M5 YES");
+
+  // BLE MAC on one centered size-1 line: 6 px/char fits the 17-char address
+  // on the 135 px panel, where size-2 text (12 px/char) would not.
+  uint8_t bt_mac[6];
+  esp_read_mac(bt_mac, ESP_MAC_BT);
+  char mac_str[18];
+  snprintf(mac_str, sizeof(mac_str), "%02X:%02X:%02X:%02X:%02X:%02X", bt_mac[0], bt_mac[1],
+           bt_mac[2], bt_mac[3], bt_mac[4], bt_mac[5]);
+  M5.Lcd.setTextSize(1);
+  M5.Lcd.setCursor((M5.Lcd.width() - M5.Lcd.textWidth(mac_str)) / 2, 150);
+  M5.Lcd.println(mac_str);
   M5.Lcd.setTextSize(2);
   M5.Lcd.setCursor((M5.Lcd.width() - M5.Lcd.textWidth("Big: a")) / 2, 178);
   M5.Lcd.println("Big: a");

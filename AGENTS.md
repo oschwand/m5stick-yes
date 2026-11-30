@@ -1,6 +1,6 @@
 # AGENTS.md
 
-BLE HID clicker firmware with **two targets**: the **M5Stick-C Plus 1.1** (ESP32, 135×240 LCD, MPU6886 IMU) and the **M5Stack StickS3** (ESP32-S3, same 135×240 LCD, BMI270 IMU, M5PM1 power companion). Two keys, both firing on key **release** (never on press): the big front button (BtnA) sends `a` when tapped and a `Ctrl+B` `g` `b` `Enter` macro when held ≥ `kLongPressMs` (500 ms); the small side button (BtnB) sends `ESC`. Appears as Bluetooth keyboard "M5Stick-Yes"; LCD shows connection and battery status. One `src/main.cpp` with `#if defined(BOARD_M5STICK_S3)` branches; the shared logic (BLE, buttons, macro, UI rows) is identical on both.
+BLE HID clicker firmware with **two targets**: the **M5Stick-C Plus 1.1** (ESP32, 135×240 LCD, MPU6886 IMU) and the **M5Stack StickS3** (ESP32-S3, same 135×240 LCD, BMI270 IMU, M5PM1 power companion). Two keys, both firing on key **release** (never on press): the big front button (BtnA) sends `a` when tapped and a `Ctrl+B` `g` `b` `Enter` macro when held ≥ `kLongPressMs` (500 ms); the small side button (BtnB) sends `ESC`. Appears as Bluetooth keyboard "M5Stick-Yes"; LCD shows connection, battery and BLE MAC (one centered size-1 line under the BLE status row) status. One `src/main.cpp` with `#if defined(BOARD_M5STICK_S3)` branches; the shared logic (BLE, buttons, macro, UI rows) is identical on both.
 
 ## Commands
 
