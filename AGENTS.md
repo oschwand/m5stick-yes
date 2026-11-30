@@ -30,6 +30,8 @@ Both partition tables contain `otadata`, hence the `boot_app0.bin` filler at 0xe
 
 Serving needs a secure context for Web Serial: `python3 -m http.server -d web` from localhost for testing, or any HTTPS static host (GitHub Pages qualifies). The manifests set `improv: false` (this firmware has no WiFi/Improv) and `new_install_prompt_erase: true` (erasing is recommended for initial installs). The `web/*.bin` files are build artifact copies — they go stale until the sync script runs.
 
+**Every web flash wipes NVS — including BLE bonds — regardless of the erase toggle.** The merged image is written at offset 0 and its `0xFF` padding between `partitions.bin` (ends 0x9000) and `boot_app0.bin` (starts 0xE000) covers exactly the `nvs` partition (`0x9000–0xE000`) on both partition tables, so bond keys never survive a browser flash. A host that still holds the old bond then fails SMP on every connect and reconnect-loops (BlueZ: "Connection terminated by local host" repeatedly). After any web flash, remove/forget the stick on the host and pair it fresh. CLI `pio run -t upload` writes each part at its own offset and preserves NVS — that is the re-flash path for already-paired sticks.
+
 ## Environment gotchas
 
 - `pio` is installed as a **uv tool** (`~/.local/share/uv/tools/platformio/bin/python3`). PlatformIO runs bundled tools like esptool with that interpreter, so their Python deps (e.g. `intelhex`) must be installed into the uv tool env. `~/.platformio/penv` exists but is **not** the interpreter in use; installing packages there has no effect.
