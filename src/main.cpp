@@ -29,6 +29,11 @@
 // Motionless time before the device enters deep sleep (ms)
 #define IDLE_SLEEP_MS 15000
 
+#if defined(BOARD_M5STICK_S3)
+// PMU shutdown is disabled while the StickS3 sleep reboot loop is investigated
+constexpr bool kPmuSleepEnabled = false;
+#endif
+
 // ---------------------------------------------------------------------------
 // Motion sleep
 // ---------------------------------------------------------------------------
@@ -100,7 +105,9 @@ uint8_t battery_percent() {
 
 void push_battery_level() {
   const uint8_t percent = battery_percent();
-  ble_keyboard->setBatteryLevel(percent);
+  if (ble_keyboard) {
+    ble_keyboard->setBatteryLevel(percent);
+  }
   char buf[8];
   snprintf(buf, sizeof(buf), "%u%%", percent);
   M5.Lcd.setTextSize(2);
@@ -242,10 +249,8 @@ void setup() {
     pm1.gpioSetWakeEdge(M5PM1_GPIO_NUM_4, M5PM1_GPIO_WAKE_FALLING);
   }
   imu_ok = M5.Imu.isEnabled();
-
-  draw_ui();
-  push_battery_level();
-  update_connection_line(false);
+  Serial.printf("[boot] StickS3 | bat %.2f V | imu %s\n",
+                M5.Power.getBatteryVoltage() / 1000.0f, imu_ok ? "ok" : "fail");
 #else
   rtc_gpio_deinit(GPIO_NUM_35);  // release RTC routing after a deep-sleep wake
 
@@ -261,10 +266,8 @@ void setup() {
   if (imu_ok) {
     M5.Imu.getAccelAdc(&n_last_ax, &n_last_ay, &n_last_az);
   }
-  draw_ui();
-  push_battery_level();
-  update_connection_line(false);
-  M5.Axp.SetLDO2(true);  // reveal the fully drawn UI
+  Serial.printf("[boot] C Plus | bat %.2f V | imu %s\n",
+                M5.Axp.GetBatVoltage(), imu_ok ? "ok" : "fail");
 #endif
   // All sticks run the same firmware and therefore advertise the same BLE
   // name, GATT profile, HID report map and PnP VID/PID; only the factory MAC
@@ -292,6 +295,13 @@ void setup() {
   BLESecurity ble_security;
   ble_security.setAuthenticationMode(ESP_LE_AUTH_BOND);
 #endif
+  draw_ui();
+  push_battery_level();
+  update_connection_line(false);
+#if !defined(BOARD_M5STICK_S3)
+  M5.Axp.SetLDO2(true);  // reveal the fully drawn UI
+#endif
+  Serial.printf("[boot] %s advertising\n", device_name);
   last_activity_ms = millis();
 }
 
@@ -313,7 +323,7 @@ void loop() {
     n_last_ax = imu_data.accel.x;
     n_last_ay = imu_data.accel.y;
     n_last_az = imu_data.accel.z;
-    if (millis() - last_activity_ms >= IDLE_SLEEP_MS) {
+    if (kPmuSleepEnabled && millis() - last_activity_ms >= IDLE_SLEEP_MS) {
       enter_deep_sleep();
     }
   }
