@@ -21,7 +21,14 @@ VERSION="$(git describe --tags --always --dirty 2>/dev/null || echo manual)"
 BUILD_PLUS=.pio/build/m5stick-c
 BUILD_S3=.pio/build/m5stack-sticks3
 BOOT_APP0="$HOME/.platformio/packages/framework-arduinoespressif32/tools/partitions/boot_app0.bin"
-PYTHON="$HOME/.local/share/uv/tools/platformio/bin/python3"
+# Local dev uses the uv-tool interpreter PlatformIO runs its bundled tools
+# with (see AGENTS.md); CI (pip-installed PlatformIO) falls back to the
+# runner's python3 - both invocations only need the standard library.
+if [ -x "$HOME/.local/share/uv/tools/platformio/bin/python3" ]; then
+    PYTHON="$HOME/.local/share/uv/tools/platformio/bin/python3"
+else
+    PYTHON="python3"
+fi
 
 pio run
 

@@ -32,6 +32,10 @@ Serving needs a secure context for Web Serial: `python3 -m http.server -d web` f
 
 **Per-part manifests exist so a web flash preserves NVS.** Each part is written at its own offset, so the gaps between the parts are never touched — most importantly `nvs` (`0x9000–0xE000`) on both partition tables, where the BLE bond keys live. A web re-flash of a paired stick therefore keeps the bond; only the erase toggle wipes NVS. (The earlier single merged image written at offset 0 padded that whole region with `0xFF` and silently destroyed the bonds on every browser flash, which made hosts reconnect-loop on stale keys; that layout was dropped.)
 
+## Release flow: tags build the flasher on GitHub Pages
+
+`.github/workflows/release-pages.yml` runs on `v*` tag pushes: it installs PlatformIO via pip, builds both targets, stages the per-part web artifacts (manifest `version` stamped with the tag, e.g. a clean `v1.0.1`), and deploys `web/` to GitHub Pages through the official Pages actions. The repo's Pages source must be set to **GitHub Actions** once (Settings → Pages → Source). CI has no uv tool, so `sync-firmware.sh` falls back to the runner's `python3` when the uv-tool interpreter is absent. The committed `web/` artifacts remain the local/dev flow; the Pages site is the published flasher, so re-run `./sync-firmware.sh` locally and commit after firmware changes to keep both in sync.
+
 ## Environment gotchas
 
 - `pio` is installed as a **uv tool** (`~/.local/share/uv/tools/platformio/bin/python3`). PlatformIO runs bundled tools like esptool with that interpreter, so their Python deps (e.g. `intelhex`) must be installed into the uv tool env. `~/.platformio/penv` exists but is **not** the interpreter in use; installing packages there has no effect.
