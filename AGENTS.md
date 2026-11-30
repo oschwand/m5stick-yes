@@ -36,6 +36,8 @@ Serving needs a secure context for Web Serial: `python3 -m http.server -d web` f
 
 `.github/workflows/release-pages.yml` runs on `v*` tag pushes: it installs PlatformIO via pip, builds both targets, stages the per-part web artifacts (manifest `version` stamped with the tag, e.g. a clean `v1.0.1`), and deploys `web/` to GitHub Pages through the official Pages actions. The repo's Pages source must be set to **GitHub Actions** once (Settings → Pages → Source). CI has no uv tool, so `sync-firmware.sh` falls back to the runner's `python3` when the uv-tool interpreter is absent. The committed `web/` artifacts remain the local/dev flow; the Pages site is the published flasher, so re-run `./sync-firmware.sh` locally and commit after firmware changes to keep both in sync.
 
+One more one-time setting, learned from the first failed tag deployment: the deploy job runs in the `github-pages` environment, whose deployment policy only had the `main` branch rule, so a tag-triggered run was rejected (the workflow itself is fine). In **Settings → Environments → github-pages**, add a **tag deployment policy matching `v*`** and keep the existing `main` rule, then re-run the failed deployment — no repository files change.
+
 ## Environment gotchas
 
 - `pio` is installed as a **uv tool** (`~/.local/share/uv/tools/platformio/bin/python3`). PlatformIO runs bundled tools like esptool with that interpreter, so their Python deps (e.g. `intelhex`) must be installed into the uv tool env. `~/.platformio/penv` exists but is **not** the interpreter in use; installing packages there has no effect.
