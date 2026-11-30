@@ -180,13 +180,17 @@
       font-size: 0.85rem;
       margin-top: 2rem;
     }
+
+    footer a {
+      color: var(--accent);
+    }
   </style>
 </head>
 <body>
   <main>
     <header>
       <h1>M5Stick-<span class="yes">Yes</span></h1>
-      <p>Initial firmware flasher for M5Stick sticks</p>
+      <p>Firmware flasher for M5Stick sticks &middot; __FIRMWARE_VERSION__</p>
     </header>
 
     <section class="card">
@@ -216,7 +220,7 @@
         <li>Open this page in Chrome, Edge or Opera on a desktop computer (Firefox&nbsp;129+ also works). Web Serial is not available on iOS.</li>
         <li>Plug the stick into USB.</li>
         <li>Click <strong>Connect device</strong> and select its serial port &mdash; for the selected model usually <em id="port-note">&mdash;</em>.</li>
-        <li>Choose <em>Install</em>. When asked, pick <strong>Erase</strong> for a clean initial install.</li>
+        <li>Choose <em>Install</em>. When asked about erasing, pick <strong>Erase</strong> for a clean install, or skip it to keep the stick's Bluetooth pairing.</li>
         <li>Keep the stick connected until flashing finishes and it reboots (~30&nbsp;s).</li>
       </ol>
       <div class="install">
@@ -237,24 +241,20 @@
     <section class="card">
       <h2>After flashing</h2>
       <ul>
-        <li>The stick reboots by itself and advertises as the Bluetooth keyboard <strong>&ldquo;M5Stick-Yes&rdquo;</strong> &mdash; pair it from your computer or phone.</li>
-        <li>Big front button sends <kbd>a</kbd> (hold to repeat), small side button sends <kbd>esc</kbd>.</li>
-        <li>After a few seconds of stillness it deep-sleeps; shake it or press a button to wake.</li>
-      </ul>
-    </section>
-
-    <section class="card">
-      <h2>Notes</h2>
-      <ul>
-        <li>Flashing needs no button combo: the stick auto-resets into download mode when the flasher connects.</li>
-        <li>The keyboard layout is selected in the firmware source (<code>HOST_LAYOUT</code> in <code>src/main.cpp</code>); re-flash if you need the other layout.</li>
-        <li class="muted">To re-flash later, the CLI works too: <code>pio run -e m5stick-c -t upload</code> or <code>pio run -e m5stack-sticks3 -t upload</code>.</li>
+        <li>The stick reboots by itself and advertises as the Bluetooth keyboard <strong>&ldquo;M5Stick-Yes-XXXX&rdquo;</strong> (unique per stick) &mdash; pair it from your computer or phone.</li>
+        <li>Big front button sends <kbd>a</kbd>, hold it 500&nbsp;ms or more for the macro; small side button sends <kbd>esc</kbd>.</li>
+        <li>After about 15&nbsp;s of stillness it deep-sleeps; move or shake it to wake it (a button press alone will not).</li>
       </ul>
     </section>
 
     <footer>
-      Each image is the exact PlatformIO build (bootloader + partition table +
-      app) merged into a single flash image for the chosen model.
+      Each flash writes the exact PlatformIO build (bootloader + partition
+      table + app) for the chosen model, region by region; the rest of the
+      chip is left untouched, so a re-flash keeps the Bluetooth pairing
+      (choose Erase only for a clean install).
+      <br>
+      Source and documentation:
+      <a href="https://github.com/oschwand/m5stick-yes">github.com/oschwand/m5stick-yes</a>
     </footer>
   </main>
 

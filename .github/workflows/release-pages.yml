@@ -45,6 +45,11 @@ jobs:
       - name: Build firmware and stage web flasher artifacts
         run: ./sync-firmware.sh
 
+      - name: Stamp the firmware version into the page
+        env:
+          VERSION: ${{ github.ref_name }}
+        run: sed -i "s/__FIRMWARE_VERSION__/${VERSION}/g" web/index.html
+
       - name: Keep a copy of the built flasher for inspection
         uses: actions/upload-artifact@v4
         with:

@@ -2,7 +2,10 @@
 
 BLE HID clicker firmware for the M5Stick-C Plus 1.1 and the M5Stack StickS3.
 The device appears as a Bluetooth keyboard. Two buttons send keystrokes to the
-paired host. The web flasher in `web/` installs the firmware from a browser.
+paired host.
+
+Install from the browser: <https://oschwand.github.io/m5stick-yes/>, or
+build from source (see Building).
 
 ## Motivation
 
@@ -12,24 +15,20 @@ appears on the host and is answered with a key press.
 
 This device is a physical approval button for those prompts.
 
-- The big button sends the accept key (`kBigButtonKey` in `src/main.cpp`,
-  `a` on a QWERTY host).
-- The side button sends `Escape`, which denies or cancels the prompt.
-- The long press sends a macro for a second action on the host.
+- The big button accepts the prompt.
+- The side button denies or cancels it.
+- The long press jumps to the agent asking for user confirmation in Herdr,
+  the herd terminal multiplexer and agent manager.
 
 One press answers a prompt without reaching for the keyboard. The device is
 generic: any application whose prompts are decided by one or two keys can be
-driven the same way.
+driven the same way. The exact keys are listed under Keyboard layout.
 
 ## Behavior
 
 - Bluetooth keyboard, name `M5Stick-Yes-XXXX`. `XXXX` is derived from the BLE
   MAC, so each stick has a unique name. Several sticks can be paired to the
   same host at the same time.
-- Big front button (BtnA), tap: sends the big-button key. Hold 500 ms or more,
-  then release: sends a `Ctrl+B`, `g`, `b`, `Enter` macro (tmux copy-mode
-  commands). Both fire on release.
-- Small side button (BtnB): sends `Escape`.
 - LCD shows the title, battery percent, BLE connection status, and the key
   hints.
 - Battery percent is derived from the battery voltage (3.3 V to 4.2 V mapped
@@ -48,15 +47,26 @@ driven the same way.
 
 ## Keyboard layout
 
+All key details, in one place. The mapping is currently fixed and built for
+Crush running under Herdr; more configuration options are planned.
+
+| Input | Keys sent | Action |
+|---|---|---|
+| Big button, tap (released under 500 ms) | `a` on a QWERTY host | Accept the agent's prompt |
+| Big button, hold 500 ms or more, release | `Ctrl+B`, `g`, `b`, `Enter` | Herdr: go to the agent asking for user confirmation |
+| Side button, release | `Escape` | Deny or cancel the prompt |
+
+Every action fires when the button is released, never on press, so nothing
+is sent while the button is still being held.
+
 HID keyboards transmit QWERTY physical key codes; the host applies its own
-layout. `HOST_LAYOUT` at the top of `src/main.cpp` selects the layout:
+layout on top. The firmware translates the big-button key accordingly:
 
-- `LAYOUT_QWERTY`: the big button sends the `a` key code.
-- `LAYOUT_AZERTY`: the big button sends the `q` key code, which lands as `a`
-  on AZERTY hosts.
+- QWERTY hosts: the big button sends `a`.
+- AZERTY hosts: the big button sends the physical key that lands as `a`.
 
-`Escape`, `Enter` and the Ctrl modifier are layout independent. Re-flash after
-changing the define.
+`Escape`, `Enter` and the Ctrl modifier are layout independent. The shipped
+build targets AZERTY hosts; rebuild with the QWERTY setting for QWERTY hosts.
 
 ## Building
 
@@ -66,26 +76,7 @@ Requires PlatformIO. `pio run` builds both environments.
 pio run                                # build both targets
 pio run -e m5stick-c -t upload         # flash a C Plus (CP210x, /dev/ttyUSB0)
 pio run -e m5stack-sticks3 -t upload   # flash a StickS3 (USB-CDC, /dev/ttyACM0)
-./sync-firmware.sh                     # rebuild + refresh the web flasher images
 ```
-
-Library versions are pinned in `platformio.ini`.
-
-## Web flasher
-
-`web/` contains a page built on ESP Web Tools. It asks for the device model,
-then writes a merged flash image over Web Serial. The connected chip is
-checked against the selected model before anything is written.
-
-- Works in Chrome, Edge, Opera, and Firefox 129 or later, on desktop.
-- The page must be served over HTTPS or from localhost.
-
-```sh
-python3 -m http.server -d web 8000
-```
-
-Then open <http://localhost:8000/>. GitHub Pages or any HTTPS static host
-also works.
 
 ## Pairing
 
@@ -93,13 +84,11 @@ Pair the stick from the host's Bluetooth settings. It appears as
 `M5Stick-Yes-XXXX`. After re-flashing firmware that changed the BLE name or
 pairing mode, remove the old entry on the host and pair again.
 
-## Repository layout
+## AI disclaimer
 
-- `src/main.cpp`: the whole firmware, one file per concern, with
-  `BOARD_M5STICK_S3` branches for the model differences.
-- `platformio.ini`: build environments and pinned libraries.
-- `web/`: flasher page, manifests, merged firmware images, sync script.
-- `AGENTS.md`: development notes and environment gotchas.
+The firmware and documentation in this repository were entirely produced
+with the assistance of AI coding agents, with manual engineering and
+planning.
 
 ## License
 
