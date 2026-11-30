@@ -1,6 +1,6 @@
 {
   "name": "M5Stick-Yes (M5Stick-C Plus)",
-  "version": "v1.0.0-5-g0c3ca2f",
+  "version": "v1.0.0-8-gf56b0b2",
   "new_install_prompt_erase": true,
   "builds": [
     {
@@ -8,8 +8,20 @@
       "improv": false,
       "parts": [
         {
-          "path": "firmware-m5stick-c-plus.bin",
-          "offset": 0
+          "path": "m5stick-c-plus/bootloader.bin",
+          "offset": 4096
+        },
+        {
+          "path": "m5stick-c-plus/partitions.bin",
+          "offset": 32768
+        },
+        {
+          "path": "m5stick-c-plus/boot_app0.bin",
+          "offset": 57344
+        },
+        {
+          "path": "m5stick-c-plus/firmware.bin",
+          "offset": 65536
         }
       ]
     }
