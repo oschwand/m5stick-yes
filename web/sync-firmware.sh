@@ -8,6 +8,10 @@ set -eu
 
 cd "$(dirname "$0")/.."
 
+# Capture the version before this script dirties the tree, so a clean
+# checkout of a tagged commit stamps "vX.Y.Z" instead of "vX.Y.Z-dirty".
+VERSION="$(git describe --tags --always --dirty 2>/dev/null || echo manual)"
+
 BUILD_PLUS=.pio/build/m5stick-c
 BUILD_S3=.pio/build/m5stack-sticks3
 BOOT_APP0="$HOME/.platformio/packages/framework-arduinoespressif32/tools/partitions/boot_app0.bin"
@@ -36,7 +40,6 @@ pio run
     0xe000 "$BOOT_APP0" \
     0x10000 "$BUILD_S3/firmware.bin"
 
-VERSION="$(git describe --tags --always --dirty 2>/dev/null || echo manual)"
 "$PYTHON" - "$VERSION" <<'EOF'
 import json
 import sys
