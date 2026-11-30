@@ -160,16 +160,36 @@ bool awake_moved(int16_t ax, int16_t ay, int16_t az) {
 }
 #endif
 
+// The Bluedroid build of the BLE Keyboard library sends each HID report as
+// setValue()+notify() with no pacing (its setDelay() only applies to the
+// NimBLE build), so a burst of reports can overwrite the characteristic
+// value before the controller has transmitted the previous notification.
+// A dropped release leaves a modifier stuck host-wide: the stick's own keys
+// then arrive as invisible Ctrl-combos and the host's main keyboard types
+// garbage. Pace every report by one gap.
+constexpr uint8_t kReportGapMs = 10;
+
+void tap_key(uint8_t key) {
+  ble_keyboard->press(key);
+  delay(kReportGapMs);
+  ble_keyboard->release(key);
+}
+
 // Long-press macro (tmux-style prefix + binding). 'g' and 'b' sit on the same
 // physical keys in QWERTY and AZERTY, so they need no layout translation;
 // Ctrl and Enter are layout-independent usages.
 void send_big_button_macro() {
   ble_keyboard->press(KEY_LEFT_CTRL);
-  ble_keyboard->write('b');
+  delay(kReportGapMs);
+  tap_key('b');
+  delay(kReportGapMs);
   ble_keyboard->release(KEY_LEFT_CTRL);
-  ble_keyboard->write('g');
-  ble_keyboard->write('b');
-  ble_keyboard->write(KEY_RETURN);
+  delay(kReportGapMs);
+  tap_key('g');
+  delay(kReportGapMs);
+  tap_key('b');
+  delay(kReportGapMs);
+  tap_key(KEY_RETURN);
 }
 
 #if defined(BOARD_M5STICK_S3)
@@ -348,6 +368,8 @@ void loop() {
     was_connected = connected;
     update_connection_line(connected);
     if (connected) {
+      delay(100);  // let the host finish HID/CCCD setup before the clear
+      ble_keyboard->releaseAll();  // drop any key state the host still holds
       push_battery_level();
     }
   }
@@ -365,13 +387,13 @@ void loop() {
     if (millis() - big_press_start >= kLongPressMs) {
       send_big_button_macro();
     } else {
-      ble_keyboard->write(kBigButtonKey);
+      tap_key(kBigButtonKey);
     }
   }
 
   // Small side button (BtnB): Escape, single shot on release
   if (M5.BtnB.wasReleased() && connected) {
-    ble_keyboard->write(KEY_ESC);
+    tap_key(KEY_ESC);
   }
 
   delay(10);
