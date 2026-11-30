@@ -1,0 +1,17 @@
+{
+  "name": "M5Stick-Yes (StickS3)",
+  "version": "e75aa43-dirty",
+  "new_install_prompt_erase": true,
+  "builds": [
+    {
+      "chipFamily": "ESP32-S3",
+      "improv": false,
+      "parts": [
+        {
+          "path": "firmware-sticks3.bin",
+          "offset": 0
+        }
+      ]
+    }
+  ]
+}

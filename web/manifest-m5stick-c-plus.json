@@ -1,0 +1,17 @@
+{
+  "name": "M5Stick-Yes (M5Stick-C Plus)",
+  "version": "e75aa43-dirty",
+  "new_install_prompt_erase": true,
+  "builds": [
+    {
+      "chipFamily": "ESP32",
+      "improv": false,
+      "parts": [
+        {
+          "path": "firmware-m5stick-c-plus.bin",
+          "offset": 0
+        }
+      ]
+    }
+  ]
+}

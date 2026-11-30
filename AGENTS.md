@@ -1,17 +1,32 @@
 # AGENTS.md
 
-BLE HID clicker firmware for the **M5Stick-C Plus 1.1** (135×240 LCD, MPU6886 IMU). Two keys, both firing on key **release** (never on press): the big front button (BtnA) sends `a` when tapped and a `Ctrl+B` `g` `b` `Enter` macro when held ≥ `kLongPressMs` (500 ms); the small side button (BtnB) sends `ESC`. Appears as Bluetooth keyboard "M5Stick-Yes"; LCD shows connection and battery status.
+BLE HID clicker firmware with **two targets**: the **M5Stick-C Plus 1.1** (ESP32, 135×240 LCD, MPU6886 IMU) and the **M5Stack StickS3** (ESP32-S3, same 135×240 LCD, BMI270 IMU, M5PM1 power companion). Two keys, both firing on key **release** (never on press): the big front button (BtnA) sends `a` when tapped and a `Ctrl+B` `g` `b` `Enter` macro when held ≥ `kLongPressMs` (500 ms); the small side button (BtnB) sends `ESC`. Appears as Bluetooth keyboard "M5Stick-Yes"; LCD shows connection and battery status. One `src/main.cpp` with `#if defined(BOARD_M5STICK_S3)` branches; the shared logic (BLE, buttons, macro, UI rows) is identical on both.
 
 ## Commands
 
 ```sh
-pio run                 # build firmware
-pio run -t upload       # flash to attached device (/dev/ttyUSB0)
+pio run                                # build both targets (env m5stick-c + m5stack-sticks3)
+pio run -e m5stick-c -t upload         # flash a C Plus    (/dev/ttyUSB0, CP210x)
+pio run -e m5stack-sticks3 -t upload   # flash a StickS3   (/dev/ttyACM0, native USB-CDC)
+web/sync-firmware.sh                   # build both + refresh the web flasher images and manifests
 ```
 
 **Never run `pio run -t upload` or any serial monitor yourself.** The owner flashes and monitors the device manually. Build only (`pio run`) to verify changes.
 
 Serial note: `pio device monitor` requires an interactive TTY and fails when piped — another reason to leave monitoring to the owner.
+
+## Web flasher (ESP Web Tools)
+
+`web/` is a browser-based initial flasher: `index.html` with an `<esp-web-install-button>` (ESP Web Tools loaded from the unpkg CDN). **The page asks the user to pick the device model first** (C Plus 1.1 vs StickS3); the choice sets the button's `manifest` attribute (attribute + property, whichever the component build reads) to `manifest-m5stick-c-plus.json` or `manifest-sticks3.json`, remembers it in `localStorage`, and updates the serial-port hint. Picking the wrong model is safe: each manifest carries one `chipFamily` (`ESP32` vs `ESP32-S3`) and ESP Web Tools checks the actual chip of the connected device before writing.
+
+Run `web/sync-firmware.sh` after any firmware change: it builds both envs, runs `esptool merge_bin` (with the uv-tool interpreter — see gotcha above) twice, and stamps `git describe` into both manifests' `version`. The merge step is required: ESP Web Tools writes raw bytes and cannot patch per-part image-header flash mode/freq/size the way CLI esptool does on upload. The two merges differ:
+
+- **C Plus** (`--chip esp32`): bootloader@0x1000 + partitions@0x8000 + boot_app0@0xe000 + firmware@0x10000, headers patched to DIO/40 MHz/4 MB → `web/firmware-m5stick-c-plus.bin`.
+- **StickS3** (`--chip esp32s3`): same layout except **bootloader at 0x0**; flash params are kept from the built image (exactly what CLI esptool writes) → `web/firmware-sticks3.bin`.
+
+Both partition tables contain `otadata`, hence the `boot_app0.bin` filler at 0xe000 (taken from the Arduino core's `tools/partitions/`).
+
+Serving needs a secure context for Web Serial: `python3 -m http.server -d web` from localhost for testing, or any HTTPS static host (GitHub Pages qualifies). The manifests set `improv: false` (this firmware has no WiFi/Improv) and `new_install_prompt_erase: true` (erasing is recommended for initial installs). The `web/*.bin` files are build artifact copies — they go stale until the sync script runs.
 
 ## Environment gotchas
 
@@ -19,7 +34,9 @@ Serial note: `pio device monitor` requires an interactive TTY and fails when pip
 - Do not unpin `platform`. Unpinned `espressif32` resolves to the 55.x line (Arduino core 3.x), which removes the `m5stick-c` variant and breaks both libraries. The pin `espressif32@^6.12.0` (Arduino core 2.x) is load-bearing.
 - There is no `m5stick-cplus` board definition in espressif32 6.x: `board = m5stick-c` is correct for the Plus too (same ESP32-PICO, 4 MB flash).
 - The screen uses the driver bundled inside the M5StickCPlus library (no external TFT_eSPI dependency) and defaults to portrait 135×240; the firmware intentionally calls no `setRotation`.
-- The registry build of `t-vk/ESP32 BLE Keyboard` 0.3.2 defines `KEY_ESC` (the GitHub master docs say `KEY_ESC_`, which does not compile here).
+- The registry build of `t-vk/ESP32 BLE Keyboard` 0.3.2 defines `KEY_ESC` (the GitHub master docs say `KEY_ESC_`, which does not compile here). It compiles for ESP32-S3 too.
+- **StickS3 libs must come from GitHub, not the registry**: board support (`board_M5StickS3`, PM1, BMI270 axis remap) lives in the new M5Unified **0.3.x line** (M5's docs require ≥ 0.2.12), which is not what the registry name resolves to. `platformio.ini` pins the GitHub URLs. M5GFX must be an explicit `lib_dep` — LDF does not discover it through M5Unified's include chain.
+- StickS3 env uses `board = esp32-s3-devkitc-1` (M5's own recommended setup; there is no sticks3 board def in espressif32 6.x), `default_8MB.csv` partitions and `qio_opi` memory type (flash QIO, 8 MB octal PSRAM).
 
 ## Keyboard layout gotcha
 
@@ -27,16 +44,27 @@ HID keyboards transmit QWERTY-based physical key codes; the host OS applies its 
 
 ## Power management (deep sleep + wake)
 
+**M5Stick-C Plus:**
+
 - Unlike the plain M5Stick-C (whose SH200Q INT is **not** wired), the Plus wires the MPU6886 INT line to **GPIO35**. After `IDLE_SLEEP_MS` of stillness the device deep-sleeps with the MPU6886 in hardware wake-on-motion mode (`M5.Imu.enableWakeOnMotion(MPU6886::AFS_16G, kWomThresholdLsb)`); the active-low INT on GPIO35 wakes the ESP32 instantly via EXT0. `AXP192::SetSleep()` cuts the LCD/backlight/mic but keeps DCDC1, so the IMU keeps running. The only wake source is the IMU interrupt — there is no timer poll.
 - **Scale gotcha**: awake mode the MPU runs at ±8g (`Init()` default, 4096 counts/g) but WOM mode reconfigures it to ±16g (2048 counts/g). Never compare an awake-mode baseline with a WOM-mode sample.
 - BtnA/BtnB (GPIO37/39, active low) have no wake source of their own: EXT0 is single-pin (used by the IMU INT) and core 2.x EXT1 (`ALL_LOW`/`ANY_HIGH`) cannot express "either of two active-low buttons". A button press only wakes the device if it jiggles it enough to trip WOM; a press on a perfectly still device is lost.
 - Deep sleep resets the chip: every wake is a full reboot; BLE re-advertises and hosts reconnect on their own (1–3 s). `rtc_gpio_deinit(GPIO_NUM_35)` at the top of `setup()` releases the RTC routing after a wake.
 
+**StickS3** (very different hardware underneath, same user behavior):
+
+- No AXP192, no MPU6886, and the BMI270 INT1 is **not wired to the ESP32** — it feeds the **M5PM1** PMU pin PYG4. So sleep is not ESP deep sleep: the firmware arms the BMI270 any-motion interrupt (SparkFun driver, active low on INT1) plus the PMU wake edge (`gpioSetWakeEnable/GPIO_NUM_4/WAKE_FALLING`), then calls the documented M5 recipe `setLdoEnable(true)` + `ldoSetPowerHold(true)` + `setLedEnLevel(true)` + `pm1.shutdown()`. The PMU cuts everything except the IMU rail (L1 power hold); motion wakes the PMU, which re-runs the power-on sequence and cold-boots the ESP32-S3.
+- If the PMU or BMI270 wake config fails, `enter_deep_sleep()` refuses to sleep (retry on next idle expiry) rather than powering off without a wake source — the power button is the only manual recovery.
+- Awake motion polling uses `M5.Imu` (M5Unified reads the BMI270 in **g floats**; threshold `kMotionThresholdG` = 0.075 g ≈ the C Plus' 300 raw counts at 4096 counts/g). The SparkFun `BMI270` object exists only to arm the wake interrupt right before sleep; it re-inits the sensor at that point, which is harmless since power is cut immediately after.
+- Same wake limitation as the C Plus: buttons cannot wake a powered-off StickS3; only motion (or the power button) can. Every wake is a full reboot; BLE re-advertises.
+- Battery voltage comes from `M5.Power.getBatteryVoltage()` in **mV** (M5Unified Power_Class over the PM1), not `M5.Axp.GetBatVoltage()` in volts; the 3.3–4.2 V mapping is shared.
+
 ## Configuration decisions
 
-- `board_build.partitions = huge_app.csv`: Bluedroid BLE + M5StickC lib produce ~1.2 MB firmware; huge_app gives a 3 MB app partition (no OTA/FS, not needed here).
-- Everything lives in `src/main.cpp` (single file): BLE keyboard object, button handling with `M5.update()` (tap-vs-hold decided by hold duration at release, 500 ms threshold), the long-press macro (Ctrl+B, `g`, `b`, Enter via `press`/`release`/`write`), battery percent approximated from AXP192 voltage (3.3–4.2 V mapped to 0–100 %), and LCD status lines drawn with fixed `setCursor` rows.
+- C Plus: `board_build.partitions = huge_app.csv`: Bluedroid BLE + M5StickC lib produce ~1.2 MB firmware; huge_app gives a 3 MB app partition (no OTA/FS, not needed here). StickS3: `default_8MB.csv` (M5's recommended 8 MB layout, ~1.2 MB firmware in a 3.19 MB app slot).
+- Everything lives in `src/main.cpp` (single file): BLE keyboard object, button handling with `M5.update()` (tap-vs-hold decided by hold duration at release, 500 ms threshold), the long-press macro (Ctrl+B, `g`, `b`, Enter via `press`/`release`/`write`), battery percent approximated from battery voltage (3.3–4.2 V mapped to 0–100 %; AXP192 volts on the C Plus, PM1 millivolts on the StickS3), and LCD status lines drawn with fixed `setCursor` rows. Display colors use local RGB565 constants (`kColorBlack/White`) because the two display stacks name their constants differently.
+- The C Plus boot sequence keeps the backlight off until the UI is drawn (AXP192 init flashes garbage otherwise, especially on wake). The StickS3 needs no workaround: its PMU sleep cuts LCD power entirely, so every wake is a cold panel. The StickS3 *does* call `setRotation(0)` (M5GFX) to get the same portrait 135×240 orientation the C Plus library defaults to.
 
 ## Layout
 
-`include/`, `lib/`, `test/` are empty PlatformIO scaffold (README placeholders only, no tests). Library versions are pinned in `platformio.ini` (`M5StickCPlus@^0.1.1`, `ESP32 BLE Keyboard@^0.3.2`).
+`include/`, `lib/`, `test/` are empty PlatformIO scaffold (README placeholders only, no tests). Library versions are pinned in `platformio.ini`: C Plus env pins registry names (`M5StickCPlus@^0.1.1`, `ESP32 BLE Keyboard@^0.3.2`); StickS3 env pins GitHub URLs (`M5Unified`, `M5GFX`, `M5PM1`, `SparkFun BMI270`, plus the same BLE Keyboard pin).

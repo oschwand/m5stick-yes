@@ -1,0 +1,301 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>M5Stick-Yes Flasher</title>
+  <script
+    type="module"
+    src="https://unpkg.com/esp-web-tools@10/dist/web/install-button.js?module"
+  ></script>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #14161a;
+      --card: #1e2229;
+      --border: #323842;
+      --text: #e8eaed;
+      --muted: #9aa0a8;
+      --accent: #e8432f;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      padding: 2rem 1rem 3rem;
+      background: var(--bg);
+      color: var(--text);
+      font: 16px/1.6 system-ui, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    }
+
+    main {
+      max-width: 620px;
+      margin: 0 auto;
+    }
+
+    header {
+      text-align: center;
+      margin-bottom: 2rem;
+    }
+
+    h1 {
+      margin: 0;
+      font-size: 2rem;
+      letter-spacing: 0.5px;
+    }
+
+    h1 .yes {
+      color: var(--accent);
+    }
+
+    header p {
+      margin: 0.5rem 0 0;
+      color: var(--muted);
+    }
+
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 1.25rem 1.5rem;
+      margin-bottom: 1.25rem;
+    }
+
+    h2 {
+      margin: 0 0 0.75rem;
+      font-size: 1.15rem;
+    }
+
+    ol,
+    ul {
+      margin: 0;
+      padding-left: 1.25rem;
+    }
+
+    li {
+      margin: 0.4rem 0;
+    }
+
+    li::marker {
+      color: var(--accent);
+      font-weight: 700;
+    }
+
+    .muted {
+      color: var(--muted);
+    }
+
+    .models {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 0.75rem;
+    }
+
+    @media (max-width: 480px) {
+      .models {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .model {
+      display: block;
+      position: relative;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 0.9rem 1rem 0.75rem 2.6rem;
+      cursor: pointer;
+      transition: border-color 0.15s, background 0.15s;
+    }
+
+    .model:hover {
+      border-color: var(--accent);
+    }
+
+    .model input {
+      position: absolute;
+      left: 0.7rem;
+      top: 1.05rem;
+      accent-color: var(--accent);
+    }
+
+    .model:has(input:checked) {
+      border-color: var(--accent);
+      background: #2a2024;
+    }
+
+    .model .name {
+      display: block;
+      font-weight: 700;
+    }
+
+    .model .hint {
+      display: block;
+      font-size: 0.85rem;
+      color: var(--muted);
+      margin-top: 0.15rem;
+    }
+
+    .install {
+      text-align: center;
+      margin-top: 1.5rem;
+    }
+
+    esp-web-install-button {
+      --esp-tools-button-color: var(--accent);
+      --esp-tools-button-text-color: #fff;
+      --esp-tools-button-border-radius: 10px;
+      display: block;
+    }
+
+    esp-web-install-button button {
+      font-size: 1.05rem;
+      padding: 0.8rem 2.2rem;
+    }
+
+    esp-web-install-button button:disabled {
+      opacity: 0.45;
+    }
+
+    esp-web-install-button span {
+      display: block;
+      color: var(--accent);
+      margin-top: 0.75rem;
+    }
+
+    kbd {
+      background: #2a2f37;
+      border: 1px solid var(--border);
+      border-bottom-width: 2px;
+      border-radius: 5px;
+      padding: 0 0.4rem;
+      font: 0.9em/1 ui-monospace, "Cascadia Code", Consolas, monospace;
+    }
+
+    footer {
+      text-align: center;
+      color: var(--muted);
+      font-size: 0.85rem;
+      margin-top: 2rem;
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <h1>M5Stick-<span class="yes">Yes</span></h1>
+      <p>Initial firmware flasher for M5Stick sticks</p>
+    </header>
+
+    <section class="card">
+      <h2>1 &middot; Choose your device model</h2>
+      <div class="models">
+        <label class="model">
+          <input type="radio" name="model" value="cplus">
+          <span class="name">M5Stick-C Plus 1.1</span>
+          <span class="hint">2021 model &middot; ESP32 &middot; 4&nbsp;MB flash</span>
+        </label>
+        <label class="model">
+          <input type="radio" name="model" value="sticks3">
+          <span class="name">M5Stack StickS3</span>
+          <span class="hint">2025 model &middot; ESP32-S3 &middot; 8&nbsp;MB + PSRAM</span>
+        </label>
+      </div>
+      <p class="muted" style="margin-bottom:0">
+        Both are 135&times;240 sticks with the same two buttons. If you pick the wrong
+        one, the flasher reads the actual chip of the connected device and stops
+        safely before writing anything.
+      </p>
+    </section>
+
+    <section class="card">
+      <h2>2 &middot; Flash the device</h2>
+      <ol>
+        <li>Open this page in Chrome, Edge or Opera on a desktop computer (Firefox&nbsp;129+ also works). Web Serial is not available on iOS.</li>
+        <li>Plug the stick into USB.</li>
+        <li>Click <strong>Connect device</strong> and select its serial port &mdash; for the selected model usually <em id="port-note">&mdash;</em>.</li>
+        <li>Choose <em>Install</em>. When asked, pick <strong>Erase</strong> for a clean initial install.</li>
+        <li>Keep the stick connected until flashing finishes and it reboots (~30&nbsp;s).</li>
+      </ol>
+      <div class="install">
+        <esp-web-install-button>
+          <button slot="activate" disabled>Select a model first</button>
+          <span slot="unsupported">
+            Your browser does not support Web Serial.<br>
+            Use Chrome, Edge or Opera on a desktop computer.
+          </span>
+          <span slot="not-allowed">
+            This page must be served over <strong>https</strong> or localhost
+            for Web Serial to be available.
+          </span>
+        </esp-web-install-button>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>After flashing</h2>
+      <ul>
+        <li>The stick reboots by itself and advertises as the Bluetooth keyboard <strong>&ldquo;M5Stick-Yes&rdquo;</strong> &mdash; pair it from your computer or phone.</li>
+        <li>Big front button sends <kbd>a</kbd> (hold to repeat), small side button sends <kbd>esc</kbd>.</li>
+        <li>After a few seconds of stillness it deep-sleeps; shake it or press a button to wake.</li>
+      </ul>
+    </section>
+
+    <section class="card">
+      <h2>Notes</h2>
+      <ul>
+        <li>Flashing needs no button combo: the stick auto-resets into download mode when the flasher connects.</li>
+        <li>The keyboard layout is selected in the firmware source (<code>HOST_LAYOUT</code> in <code>src/main.cpp</code>); re-flash if you need the other layout.</li>
+        <li class="muted">To re-flash later, the CLI works too: <code>pio run -e m5stick-c -t upload</code> or <code>pio run -e m5stack-sticks3 -t upload</code>.</li>
+      </ul>
+    </section>
+
+    <footer>
+      Each image is the exact PlatformIO build (bootloader + partition table +
+      app) merged into a single flash image for the chosen model.
+    </footer>
+  </main>
+
+  <script type="module">
+    const MODELS = {
+      cplus: {
+        manifest: "./manifest-m5stick-c-plus.json",
+        port: "CP210x / Silicon Labs",
+      },
+      sticks3: {
+        manifest: "./manifest-sticks3.json",
+        port: "USB JTAG/serial (native USB-C)",
+      },
+    };
+
+    const button = document.querySelector("esp-web-install-button");
+    const activate = button.querySelector("button[slot=activate]");
+    const portNote = document.getElementById("port-note");
+
+    function applyModel(value) {
+      const model = MODELS[value];
+      if (!model) return;
+      // Set both the attribute (read at element upgrade) and the property
+      // (read at click time); covers either internal implementation.
+      button.setAttribute("manifest", model.manifest);
+      if ("manifest" in button) button.manifest = model.manifest;
+      portNote.textContent = model.port;
+      activate.disabled = false;
+      activate.textContent = "Connect device";
+      localStorage.setItem("m5stick-yes-model", value);
+    }
+
+    for (const radio of document.querySelectorAll("input[name=model]")) {
+      radio.addEventListener("change", () => applyModel(radio.value));
+    }
+
+    const saved = localStorage.getItem("m5stick-yes-model");
+    if (saved && MODELS[saved]) {
+      document.querySelector(`input[name=model][value="${saved}"]`).checked = true;
+      applyModel(saved);
+    }
+  </script>
+</body>
+</html>
