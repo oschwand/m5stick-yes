@@ -28,8 +28,11 @@
 #define LAYOUT_AZERTY 1
 #define HOST_LAYOUT LAYOUT_AZERTY
 
-// Motionless time before the device enters deep sleep (ms)
-#define IDLE_SLEEP_MS 15000
+// Staged idle power-down: the screen blanks after SCREEN_OFF_MS of
+// stillness (the device stays awake and BLE-connected, wake is instant),
+// then deep sleep follows after IDLE_SLEEP_MS.
+#define SCREEN_OFF_MS 10000
+#define IDLE_SLEEP_MS 60000
 
 // Big-button click feedback through the C Plus speaker (the StickS3 has no
 // sounder). Set CLICK_BEEP_ENABLED to 0 to silence the clicks.
@@ -87,6 +90,7 @@ constexpr uint32_t kBatteryUpdateMs = 60000;
 uint32_t big_press_start = 0;
 uint32_t last_battery_update = 0;
 bool was_connected = false;
+bool screen_off = false;
 
 bool imu_ok = false;
 uint32_t last_activity_ms = 0;
@@ -171,7 +175,9 @@ void push_battery_level() {
   if (ble_keyboard) {
     ble_keyboard->setBatteryLevel(percent);
   }
-  draw_battery_gauge(percent);
+  if (!screen_off) {  // the host keeps its gauge while the LCD is blanked
+    draw_battery_gauge(percent);
+  }
 }
 
 void draw_ui() {
@@ -224,6 +230,37 @@ void update_connection_line(bool connected) {
   M5.Lcd.setTextColor(connected ? kColorGreen : kColorGray, kColorBlack);
   M5.Lcd.setCursor(x0 + 19, kConnectRowY + 3);
   M5.Lcd.print(label);
+}
+
+// Idle power-down stage 1: blank the screen but stay awake and connected,
+// so motion, a key press or a connection change restores it instantly. The
+// C Plus cut is backlight-only (AXP192 LDO2), so the panel keeps its
+// content; the StickS3 puts the ST7789 to sleep as well (M5GFX sleep()),
+// which is why wake_screen() repaints it there.
+void blank_screen() {
+  screen_off = true;
+#if defined(BOARD_M5STICK_S3)
+  M5.Lcd.sleep();
+#else
+  M5.Axp.SetLDO2(false);
+#endif
+}
+
+// Instant restore after blank_screen(). No-op while the screen is lit.
+void wake_screen() {
+  if (!screen_off) {
+    return;
+  }
+  screen_off = false;
+#if defined(BOARD_M5STICK_S3)
+  M5.Lcd.wakeup();
+  delay(120);  // ST7789 accepts no commands within 120 ms of SLPOUT
+  draw_ui();
+#else
+  M5.Axp.SetLDO2(true);
+#endif
+  update_connection_line(was_connected);
+  push_battery_level();
 }
 
 #if defined(BOARD_M5STICK_S3)
@@ -411,15 +448,17 @@ void loop() {
 
   if (M5.BtnA.wasPressed() || M5.BtnB.wasPressed()) {
     last_activity_ms = millis();
+    wake_screen();
   }
 
-  // Motion tracking: any acceleration jump resets the idle timer, and deep
-  // sleep after IDLE_SLEEP_MS of stillness.
+  // Motion tracking: any acceleration jump resets the idle timer and wakes
+  // the screen; deep sleep after IDLE_SLEEP_MS of stillness.
 #if defined(BOARD_M5STICK_S3)
   if (imu_ok && M5.Imu.update()) {
     const auto imu_data = M5.Imu.getImuData();
     if (awake_moved(imu_data.accel.x, imu_data.accel.y, imu_data.accel.z)) {
       last_activity_ms = millis();
+      wake_screen();
     }
     n_last_ax = imu_data.accel.x;
     n_last_ay = imu_data.accel.y;
@@ -434,6 +473,7 @@ void loop() {
     M5.Imu.getAccelAdc(&ax, &ay, &az);
     if (awake_moved(ax, ay, az)) {
       last_activity_ms = millis();
+      wake_screen();
     }
     n_last_ax = ax;
     n_last_ay = ay;
@@ -444,9 +484,16 @@ void loop() {
   }
 #endif
 
+  // Stage 1 of the idle power-down: blank the screen while staying awake
+  // and connected (deep sleep, stage 2, is checked in the motion blocks).
+  if (!screen_off && millis() - last_activity_ms >= SCREEN_OFF_MS) {
+    blank_screen();
+  }
+
   const bool connected = ble_keyboard->isConnected();
   if (connected != was_connected) {
     was_connected = connected;
+    wake_screen();  // a connection change is worth showing even when blanked
     update_connection_line(connected);
     if (connected) {
       delay(100);  // let the host finish HID/CCCD setup before the clear

@@ -17,9 +17,3 @@ memory of where the project wants to go next.
   current Crush-under-Herdr mapping) or custom ones.
 - Several profiles stored on the device at once, so one stick can serve
   different hosts or tools without re-flashing.
-
-## Power management
-
-- Staged idle power-down: first disable the screen (device stays awake
-  and connected, wake is instant), then fall into deep sleep after a
-  longer period of stillness.

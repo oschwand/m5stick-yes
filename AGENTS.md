@@ -61,7 +61,9 @@ The t-vK library's Bluedroid path sends each report as `setValue`+`notify` with 
 
 All sticks ship with identical firmware and therefore an identical BLE identity: same name, GATT profile, HID report map and PnP VID/PID — only the factory MAC differs. The link layer is per-address and fine, but **hosts conflate identically named HID devices**: with several clickers paired to one host, typically only one stays usable and a same-named device may not even appear in a pairing scan (documented across ZMK, Home Assistant and Android reports on duplicate keyboard names). `setup()` therefore builds the BLE name from the BT MAC (`M5Stick-Yes-XXXX`, last two MAC bytes) and constructs the `BleKeyboard` object there (global pointer, not object). Changing a device's name requires forgetting + re-pairing it on the host.
 
-## Power management (deep sleep + wake)
+## Power management (screen blank + deep sleep)
+
+Idle power-down is **staged**: after `SCREEN_OFF_MS` (10 s) of stillness the screen blanks while the device stays awake and BLE-connected (wake is instant — motion, a key press or a connection change calls `wake_screen()`), and after `IDLE_SLEEP_MS` (60 s) of stillness it falls into deep sleep. The C Plus blank is backlight-only (`M5.Axp.SetLDO2(false)`: LDO2 is the backlight, LDO3 the panel, so the panel content survives and the restore repaints just the dynamic rows); the StickS3 uses `M5.Lcd.sleep()` (PWM backlight to 0 + ST7789 SLPIN) and `wake_screen()` repaints the whole UI there after the mandatory 120 ms post-SLPOUT wait. LCD row updates are skipped while blanked (`push_battery_level()` still pushes the level over BLE).
 
 **M5Stick-C Plus:**
 
@@ -72,7 +74,7 @@ All sticks ship with identical firmware and therefore an identical BLE identity:
 
 **StickS3** (very different hardware underneath, same user behavior):
 
-- **PMU sleep is currently disabled** (`kPmuSleepEnabled = false` near the top of `src/main.cpp`): shutting the PMU down leaves the stick in a reboot loop (wake path implicated but not root-caused yet — candidates: BMI270 any-motion left at power-on default threshold, a PM1 wake timer, the held 3.3V LDO). While disabled the StickS3 stays awake indefinitely (idle/motion tracking still runs, it just never sleeps); flip the flag to re-arm the sequence below. The C Plus is unaffected.
+- **PMU sleep is currently disabled** (`kPmuSleepEnabled = false` near the top of `src/main.cpp`): shutting the PMU down leaves the stick in a reboot loop (wake path implicated but not root-caused yet — candidates: BMI270 any-motion left at power-on default threshold, a PM1 wake timer, the held 3.3V LDO). While disabled the StickS3 still blanks its screen when idle but never powers down (stage 2 only); flip the flag to re-arm the sequence below. The C Plus is unaffected.
 - No AXP192, no MPU6886, and the BMI270 INT1 is **not wired to the ESP32** — it feeds the **M5PM1** PMU pin PYG4. So sleep is not ESP deep sleep: the firmware arms the BMI270 any-motion interrupt (SparkFun driver, active low on INT1) plus the PMU wake edge (`gpioSetWakeEnable/GPIO_NUM_4/WAKE_FALLING`), then calls the documented M5 recipe `setLdoEnable(true)` + `ldoSetPowerHold(true)` + `setLedEnLevel(true)` + `pm1.shutdown()`. The PMU cuts everything except the IMU rail (L1 power hold); motion wakes the PMU, which re-runs the power-on sequence and cold-boots the ESP32-S3.
 - If the PMU or BMI270 wake config fails, `enter_deep_sleep()` refuses to sleep (retry on next idle expiry) rather than powering off without a wake source — the power button is the only manual recovery.
 - Awake motion polling uses `M5.Imu` (M5Unified reads the BMI270 in **g floats**; threshold `kMotionThresholdG` = 0.075 g ≈ the C Plus' 300 raw counts at 4096 counts/g). The SparkFun `BMI270` object exists only to arm the wake interrupt right before sleep; it re-inits the sensor at that point, which is harmless since power is cut immediately after.
