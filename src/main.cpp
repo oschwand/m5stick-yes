@@ -29,6 +29,12 @@
 // Motionless time before the device enters deep sleep (ms)
 #define IDLE_SLEEP_MS 15000
 
+// Big-button click feedback through the C Plus speaker (the StickS3 has no
+// sounder). Set CLICK_BEEP_ENABLED to 0 to silence the clicks.
+#define CLICK_BEEP_ENABLED 1
+#define CLICK_BEEP_FREQ 3200    // Hz
+#define CLICK_BEEP_DURATION 60  // ms
+
 #if defined(BOARD_M5STICK_S3)
 // PMU shutdown is disabled while the StickS3 sleep reboot loop is investigated
 constexpr bool kPmuSleepEnabled = false;
@@ -281,6 +287,9 @@ void setup() {
   M5.Axp.SetLDO2(false);
   M5.begin(false, true, true);
   M5.Axp.SetLDO2(false);  // Axp.begin() just OR-ed the backlight on again
+#if CLICK_BEEP_ENABLED
+  M5.Beep.setBeep(CLICK_BEEP_FREQ, CLICK_BEEP_DURATION);  // big-button click feedback
+#endif
   M5.Lcd.begin();         // panel init + fillScreen(black)
   imu_ok = M5.Imu.Init() == 0;
   if (imu_ok) {
@@ -387,6 +396,9 @@ void loop() {
     if (millis() - big_press_start >= kLongPressMs) {
       send_big_button_macro();
     } else {
+#if CLICK_BEEP_ENABLED && !defined(BOARD_M5STICK_S3)
+      M5.Beep.beep();  // click feedback (M5.update() mutes it after CLICK_BEEP_DURATION)
+#endif
       tap_key(kBigButtonKey);
     }
   }
