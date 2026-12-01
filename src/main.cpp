@@ -213,10 +213,10 @@ void draw_ui() {
   M5.Lcd.setTextColor(kColorWhite, kColorBlack);
   M5.Lcd.setCursor((M5.Lcd.width() - M5.Lcd.textWidth("Big: a")) / 2, 178);
   M5.Lcd.println("Big: a");
-  M5.Lcd.setCursor((M5.Lcd.width() - M5.Lcd.textWidth("Hold: macro")) / 2, 196);
-  M5.Lcd.println("Hold: macro");
-  M5.Lcd.setCursor((M5.Lcd.width() - M5.Lcd.textWidth("Side: ESC")) / 2, 214);
-  M5.Lcd.println("Side: ESC");
+  M5.Lcd.setCursor((M5.Lcd.width() - M5.Lcd.textWidth("Hold: ESC")) / 2, 196);
+  M5.Lcd.println("Hold: ESC");
+  M5.Lcd.setCursor((M5.Lcd.width() - M5.Lcd.textWidth("Side: macro")) / 2, 214);
+  M5.Lcd.println("Side: macro");
 }
 
 // BLE status row: Bluetooth glyph plus Connected/Waiting, green once linked
@@ -290,10 +290,11 @@ void tap_key(uint8_t key) {
   ble_keyboard->release(key);
 }
 
-// Long-press macro (tmux-style prefix + binding). 'g' and 'b' sit on the same
-// physical keys in QWERTY and AZERTY, so they need no layout translation;
-// Ctrl and Enter are layout-independent usages.
-void send_big_button_macro() {
+// Side-button macro (tmux-style prefix + binding): Herdr jumps to the agent
+// asking for confirmation. 'g' and 'b' sit on the same physical keys in
+// QWERTY and AZERTY, so they need no layout translation; Ctrl and Enter are
+// layout-independent usages.
+void send_next_agent_macro() {
   ble_keyboard->press(KEY_LEFT_CTRL);
   delay(kReportGapMs);
   tap_key('b');
@@ -513,13 +514,13 @@ void loop() {
     push_battery_level();
   }
 
-  // Big front button (BtnA): tap sends the big-button key, hold sends the
-  // macro. Both fire on release so a press is never sent early.
+  // Big front button (BtnA): tap accepts the prompt, hold denies it. Both
+  // fire on release so a press is never sent early.
   if (M5.BtnA.wasPressed()) {
     big_press_start = millis();
   } else if (M5.BtnA.wasReleased() && connected) {
     if (millis() - big_press_start >= kLongPressMs) {
-      send_big_button_macro();
+      tap_key(KEY_ESC);
     } else {
 #if CLICK_BEEP_ENABLED && !defined(BOARD_M5STICK_S3)
       M5.Beep.beep();  // click feedback (M5.update() mutes it after CLICK_BEEP_DURATION)
@@ -528,9 +529,10 @@ void loop() {
     }
   }
 
-  // Small side button (BtnB): Escape, single shot on release
+  // Small side button (BtnB): jumps to the agent asking for confirmation,
+  // single shot on release
   if (M5.BtnB.wasReleased() && connected) {
-    tap_key(KEY_ESC);
+    send_next_agent_macro();
   }
 
   delay(10);

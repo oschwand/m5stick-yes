@@ -3,13 +3,6 @@
 Directions M5Stick-Yes is heading. Nothing here is scheduled; it is the
 memory of where the project wants to go next.
 
-## Buttons
-
-- The main button controls the agent: tap to accept the prompt, hold for
-  the agent-related macro.
-- The side button controls the multiplexer instead of sending `Escape`:
-  navigate between agents, jump to the one asking for confirmation.
-
 ## Keyboard profiles
 
 - Multiple keyboard profiles, configurable from the web page.

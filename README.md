@@ -53,8 +53,8 @@ Crush running under Herdr; more configuration options are planned.
 | Input | Keys sent | Action |
 |---|---|---|
 | Big button, tap (released under 500 ms) | `a` on a QWERTY host | Accept the agent's prompt |
-| Big button, hold 500 ms or more, release | `Ctrl+B`, `g`, `b`, `Enter` | Herdr: go to the agent asking for user confirmation |
-| Side button, release | `Escape` | Deny or cancel the prompt |
+| Big button, hold 500 ms or more, release | `Escape` | Deny or cancel the prompt |
+| Side button, release | `Ctrl+B`, `g`, `b`, `Enter` | Herdr: go to the agent asking for user confirmation |
 
 Every action fires when the button is released, never on press, so nothing
 is sent while the button is still being held.
