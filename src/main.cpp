@@ -44,11 +44,6 @@
 #define CLICK_BEEP_VOLUME 128  // I2S master volume; the C Plus buzzer has none
 #endif
 
-#if defined(BOARD_M5STICK_S3)
-// PMU shutdown is disabled while the StickS3 sleep reboot loop is investigated
-constexpr bool kPmuSleepEnabled = false;
-#endif
-
 // ---------------------------------------------------------------------------
 // Motion sleep
 // ---------------------------------------------------------------------------
@@ -353,7 +348,11 @@ void enter_deep_sleep() {
   pm1.setLdoEnable(true);     // L1: IMU power
   pm1.ldoSetPowerHold(true);  // keep L1 alive through PMU sleep
   pm1.setLedEnLevel(true);
-  pm1.shutdown();  // cuts the ESP32-S3; motion wakes the PMU
+  if (pm1.shutdown() != M5PM1_OK) {  // a failed request must not strand us
+    Serial.println("shutdown request failed, staying awake");
+    last_activity_ms = millis();
+    return;
+  }
   while (true) {
     delay(1000);  // shutdown removes our power; never reached in practice
   }
@@ -488,7 +487,7 @@ void loop() {
     n_last_ax = imu_data.accel.x;
     n_last_ay = imu_data.accel.y;
     n_last_az = imu_data.accel.z;
-    if (kPmuSleepEnabled && millis() - last_activity_ms >= IDLE_SLEEP_MS) {
+    if (millis() - last_activity_ms >= IDLE_SLEEP_MS) {
       enter_deep_sleep();
     }
   }

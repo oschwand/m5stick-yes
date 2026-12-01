@@ -1,6 +1,6 @@
 {
   "name": "M5Stick-Yes (StickS3)",
-  "version": "v1.1.1-7-g57c49d0-dirty",
+  "version": "v1.1.1-8-gdceb012-dirty",
   "new_install_prompt_erase": true,
   "builds": [
     {

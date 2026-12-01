@@ -1,6 +1,6 @@
 {
   "name": "M5Stick-Yes (M5Stick-C Plus)",
-  "version": "v1.1.1-7-g57c49d0-dirty",
+  "version": "v1.1.1-8-gdceb012-dirty",
   "new_install_prompt_erase": true,
   "builds": [
     {
