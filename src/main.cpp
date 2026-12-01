@@ -389,17 +389,23 @@ void setup() {
 #else
   rtc_gpio_deinit(GPIO_NUM_35);  // release RTC routing after a deep-sleep wake
 
-  // Boot with the LCD skipped: M5.begin's AXP init re-enables the backlight
-  // before the panel is initialized, which flashes garbage on wake. Turn the
-  // backlight back off, draw the whole UI, then reveal it.
+  // Boot dark. Axp.begin() (inside M5.begin) ORs the backlight on for the
+  // last few register writes it makes, and on a deep-sleep wake the panel is
+  // unpowered and uninitialized right then, so that window used to flash
+  // garbage before the screen went dark again until the reveal. Power and
+  // initialize the panel while the backlight is off, so the window shows
+  // black instead. LDO3 (panel power) has no library setter, hence the raw
+  // 0x28/0x12 register writes.
   Wire1.begin(21, 22);
-  M5.Axp.SetLDO2(false);
+  M5.Axp.SetLDO2(false);  // backlight off before anything can light it
+  M5.Axp.Write1Byte(0x28, 0xcc);                              // LDO2/LDO3 at 3.0 V
+  M5.Axp.Write1Byte(0x12, M5.Axp.Read8bit(0x12) | (1 << 3));  // LDO3: panel power
+  M5.Lcd.begin();         // panel init + fillScreen(black), still dark
   M5.begin(false, true, true);
   M5.Axp.SetLDO2(false);  // Axp.begin() just OR-ed the backlight on again
 #if CLICK_BEEP_ENABLED
   M5.Beep.setBeep(CLICK_BEEP_FREQ, CLICK_BEEP_DURATION);  // big-button click feedback
 #endif
-  M5.Lcd.begin();         // panel init + fillScreen(black)
   imu_ok = M5.Imu.Init() == 0;
   if (imu_ok) {
     M5.Imu.getAccelAdc(&n_last_ax, &n_last_ay, &n_last_az);
