@@ -4,6 +4,9 @@
 .vscode/c_cpp_properties.json
 .vscode/ipch
 
+# Generated at build time by tools/stamp_version.py
+src/firmware_version.h
+
 # LSP caches
 .ccls-cache/
 .cache/

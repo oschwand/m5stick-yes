@@ -18,11 +18,6 @@ memory of where the project wants to go next.
 - Several profiles stored on the device at once, so one stick can serve
   different hosts or tools without re-flashing.
 
-## Screen
-
-- Fancier display: a Bluetooth connection icon, the firmware version
-  number, and a battery gauge instead of a bare percentage.
-
 ## Power management
 
 - Staged idle power-down: first disable the screen (device stays awake
