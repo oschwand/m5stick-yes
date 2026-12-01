@@ -34,11 +34,15 @@
 #define SCREEN_OFF_MS 10000
 #define IDLE_SLEEP_MS 60000
 
-// Big-button click feedback through the C Plus speaker (the StickS3 has no
-// sounder). Set CLICK_BEEP_ENABLED to 0 to silence the clicks.
+// Big-button click feedback through the speaker on both boards: the C Plus
+// buzzer and the StickS3 I2S speaker (ES8311 codec; M5Unified powers it only
+// while a tone plays). Set CLICK_BEEP_ENABLED to 0 to silence the clicks.
 #define CLICK_BEEP_ENABLED 1
 #define CLICK_BEEP_FREQ 3200    // Hz
 #define CLICK_BEEP_DURATION 60  // ms
+#if defined(BOARD_M5STICK_S3)
+#define CLICK_BEEP_VOLUME 128  // I2S master volume; the C Plus buzzer has none
+#endif
 
 #if defined(BOARD_M5STICK_S3)
 // PMU shutdown is disabled while the StickS3 sleep reboot loop is investigated
@@ -290,6 +294,17 @@ void tap_key(uint8_t key) {
   ble_keyboard->release(key);
 }
 
+// Big-button click feedback: the C Plus chirps its buzzer (the Beep class,
+// muted by M5.update() after CLICK_BEEP_DURATION), the StickS3 plays the
+// same tone through its I2S speaker (the speaker task stops it on time).
+void click_feedback() {
+#if defined(BOARD_M5STICK_S3)
+  M5.Speaker.tone(CLICK_BEEP_FREQ, CLICK_BEEP_DURATION);
+#else
+  M5.Beep.beep();
+#endif
+}
+
 // Side-button macro (tmux-style prefix + binding): Herdr jumps to the agent
 // asking for confirmation. 'g' and 'b' sit on the same physical keys in
 // QWERTY and AZERTY, so they need no layout translation; Ctrl and Enter are
@@ -372,6 +387,9 @@ void setup() {
   cfg.serial_baudrate = 115200;
   M5.begin(cfg);
   M5.Lcd.setRotation(0);  // portrait 135x240, same layout as the C Plus
+#if CLICK_BEEP_ENABLED
+  M5.Speaker.setVolume(CLICK_BEEP_VOLUME);  // big-button click feedback
+#endif
 
   // PMU: arm IMU-motion wake (BMI270 INT1, active low, feeds PM1 pin PYG4).
   const auto pin_num_sda = M5.getPin(m5::pin_name_t::in_i2c_sda);
@@ -522,8 +540,8 @@ void loop() {
     if (millis() - big_press_start >= kLongPressMs) {
       tap_key(KEY_ESC);
     } else {
-#if CLICK_BEEP_ENABLED && !defined(BOARD_M5STICK_S3)
-      M5.Beep.beep();  // click feedback (M5.update() mutes it after CLICK_BEEP_DURATION)
+#if CLICK_BEEP_ENABLED
+      click_feedback();
 #endif
       tap_key(kBigButtonKey);
     }
