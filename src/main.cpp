@@ -99,6 +99,8 @@ M5PM1 pm1;
 bool pm1_ok = false;
 BMI270 imu;  // only used to arm the any-motion wake interrupt before sleep;
              // awake-mode motion polling goes through M5.Imu
+int8_t i2c_sda = -1;  // internal I2C pins, recorded in setup() for the sleep path
+int8_t i2c_scl = -1;
 
 // Awake-mode motion baseline (RAM only, g units).
 float n_last_ax = 0.0f;
@@ -323,15 +325,34 @@ void send_next_agent_macro() {
 // Arm the BMI270 any-motion interrupt (active low on INT1 -> PM1 PYG4), then
 // have the PMU cut power to everything except the IMU rail. Sequence follows
 // M5's documented StickS3 IMU-wake recipe.
+//
+// The PM1 and the SparkFun driver speak plain TwoWire (I2C controller 0), while
+// M5Unified polls the IMU through M5GFX's port-1 driver, which re-routes the
+// shared pins on every transaction. By the time the idle timer fires, the last
+// IMU poll has long since taken the pins off Wire, so Wire has to re-claim them
+// here: without this every write below lands on a controller that drives
+// nothing, the shutdown never happens and the stick just sits awake in the dark.
 void enter_deep_sleep() {
   Serial.println("entering PMU sleep");
-  if (!pm1_ok || imu.beginI2C(BMI2_I2C_PRIM_ADDR) != BMI2_OK) {
-    Serial.println("wake config failed, staying awake");
+  if (!pm1_ok) {
+    Serial.println("pmu init failed at boot, staying awake");
     last_activity_ms = millis();
     return;
   }
-  int8_t ret = imu.enableFeature(BMI2_ANY_MOTION);
-  bmi2_int_pin_config intPinConfig;
+  Wire.end();
+  Wire.begin(i2c_sda, i2c_scl, 100000U);
+  int8_t ret = imu.beginI2C(BMI2_I2C_PRIM_ADDR);
+  if (ret != BMI2_OK) {
+    ret = imu.beginI2C(BMI2_I2C_SEC_ADDR);  // M5Unified probes both SDO strappings
+  }
+  if (ret != BMI2_OK) {
+    // Nothing reached the sensor, so M5.Imu is unaffected; retry next expiry.
+    Serial.printf("imu unreachable (err %d), staying awake\n", ret);
+    last_activity_ms = millis();
+    return;
+  }
+  ret = imu.enableFeature(BMI2_ANY_MOTION);
+  bmi2_int_pin_config intPinConfig = {};
   intPinConfig.pin_type = BMI2_INT1;
   intPinConfig.int_latch = BMI2_INT_NON_LATCH;
   intPinConfig.pin_cfg[0].lvl = BMI2_INT_ACTIVE_LOW;
@@ -341,17 +362,20 @@ void enter_deep_sleep() {
   ret |= imu.setInterruptPinConfig(intPinConfig);
   ret |= imu.mapInterruptToPin(BMI2_ANY_MOTION_INT, BMI2_INT1);
   if (ret != BMI2_OK) {
-    Serial.println("wake config failed, staying awake");
-    last_activity_ms = millis();
-    return;
+    // beginI2C soft-reset the sensor, dropping the data-ready mapping M5Unified
+    // set up: motion polling (and with it any later retry) would be dead. Reboot
+    // into a clean state instead; the next idle window retries.
+    Serial.printf("wake config failed (err %d), rebooting\n", ret);
+    delay(100);
+    ESP.restart();
   }
   pm1.setLdoEnable(true);     // L1: IMU power
   pm1.ldoSetPowerHold(true);  // keep L1 alive through PMU sleep
   pm1.setLedEnLevel(true);
   if (pm1.shutdown() != M5PM1_OK) {  // a failed request must not strand us
-    Serial.println("shutdown request failed, staying awake");
-    last_activity_ms = millis();
-    return;
+    Serial.println("shutdown request failed, rebooting");
+    delay(100);
+    ESP.restart();
   }
   while (true) {
     delay(1000);  // shutdown removes our power; never reached in practice
@@ -391,19 +415,24 @@ void setup() {
 #endif
 
   // PMU: arm IMU-motion wake (BMI270 INT1, active low, feeds PM1 pin PYG4).
-  const auto pin_num_sda = M5.getPin(m5::pin_name_t::in_i2c_sda);
-  const auto pin_num_scl = M5.getPin(m5::pin_name_t::in_i2c_scl);
+  // The PM1 and the SparkFun IMU driver speak plain TwoWire (controller 0);
+  // M5Unified keeps the internal bus on M5GFX's port-1 driver, which re-routes
+  // these pins on every IMU poll, so enter_deep_sleep() must hand them back to
+  // Wire before its PMU writes. Record the pins for that hand-off.
+  i2c_sda = M5.getPin(m5::pin_name_t::in_i2c_sda);
+  i2c_scl = M5.getPin(m5::pin_name_t::in_i2c_scl);
   Wire.end();
-  Wire.begin(pin_num_sda, pin_num_scl, 100000U);
-  pm1_ok = pm1.begin(&Wire, M5PM1_DEFAULT_ADDR, pin_num_sda, pin_num_scl,
+  Wire.begin(i2c_sda, i2c_scl, 100000U);
+  pm1_ok = pm1.begin(&Wire, M5PM1_DEFAULT_ADDR, i2c_sda, i2c_scl,
                      M5PM1_I2C_FREQ_100K) == M5PM1_OK;
   if (pm1_ok) {
     pm1.gpioSetWakeEnable(M5PM1_GPIO_NUM_4, true);
     pm1.gpioSetWakeEdge(M5PM1_GPIO_NUM_4, M5PM1_GPIO_WAKE_FALLING);
   }
   imu_ok = M5.Imu.isEnabled();
-  Serial.printf("[boot] StickS3 | bat %.2f V | imu %s\n",
-                M5.Power.getBatteryVoltage() / 1000.0f, imu_ok ? "ok" : "fail");
+  Serial.printf("[boot] StickS3 | bat %.2f V | imu %s | pmu %s\n",
+                M5.Power.getBatteryVoltage() / 1000.0f, imu_ok ? "ok" : "fail",
+                pm1_ok ? "ok" : "fail");
 #else
   rtc_gpio_deinit(GPIO_NUM_35);  // release RTC routing after a deep-sleep wake
 
