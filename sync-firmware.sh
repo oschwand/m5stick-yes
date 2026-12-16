@@ -85,33 +85,54 @@ cp "$BOOT_APP0" web/sticks3/boot_app0.bin
 cp "$BUILD_S3/firmware.bin" web/sticks3/firmware.bin
 cp "$BUILD_S3/littlefs.bin" web/sticks3/littlefs.bin
 
+# The manifests are generated here in full: nothing in web/ except
+# index.html is tracked, so the script is the single source of the flasher
+# layout. Each build carries one part per flash region (the settings image
+# last), the version stamped from git describe, improv disabled (no WiFi)
+# and an erase prompt for first installs.
 "$PYTHON" - "$VERSION" <<'EOF'
 import json
 import sys
 
-parts = {
-    "web/manifest-m5stick-c-plus.json": [
-        ("m5stick-c-plus/bootloader.bin", 0x1000),
-        ("m5stick-c-plus/partitions.bin", 0x8000),
-        ("m5stick-c-plus/boot_app0.bin", 0xE000),
-        ("m5stick-c-plus/firmware.bin", 0x10000),
-        ("m5stick-c-plus/littlefs.bin", 0x310000),
-    ],
-    "web/manifest-sticks3.json": [
-        ("sticks3/bootloader.bin", 0x0),
-        ("sticks3/partitions.bin", 0x8000),
-        ("sticks3/boot_app0.bin", 0xE000),
-        ("sticks3/firmware.bin", 0x10000),
-        ("sticks3/littlefs.bin", 0x670000),
-    ],
+manifests = {
+    "web/manifest-m5stick-c-plus.json": {
+        "name": "M5Stick-Yes (M5Stick-C Plus)",
+        "chipFamily": "ESP32",
+        "parts": [
+            ("m5stick-c-plus/bootloader.bin", 0x1000),
+            ("m5stick-c-plus/partitions.bin", 0x8000),
+            ("m5stick-c-plus/boot_app0.bin", 0xE000),
+            ("m5stick-c-plus/firmware.bin", 0x10000),
+            ("m5stick-c-plus/littlefs.bin", 0x310000),
+        ],
+    },
+    "web/manifest-sticks3.json": {
+        "name": "M5Stick-Yes (StickS3)",
+        "chipFamily": "ESP32-S3",
+        "parts": [
+            ("sticks3/bootloader.bin", 0x0),
+            ("sticks3/partitions.bin", 0x8000),
+            ("sticks3/boot_app0.bin", 0xE000),
+            ("sticks3/firmware.bin", 0x10000),
+            ("sticks3/littlefs.bin", 0x670000),
+        ],
+    },
 }
-for path, parts_list in parts.items():
-    with open(path) as f:
-        manifest = json.load(f)
-    manifest["version"] = sys.argv[1]
-    manifest["builds"][0]["parts"] = [
-        {"path": path_, "offset": offset} for path_, offset in parts_list
-    ]
+for path, spec in manifests.items():
+    manifest = {
+        "name": spec["name"],
+        "version": sys.argv[1],
+        "new_install_prompt_erase": True,
+        "builds": [
+            {
+                "chipFamily": spec["chipFamily"],
+                "improv": False,
+                "parts": [
+                    {"path": part, "offset": offset} for part, offset in spec["parts"]
+                ],
+            }
+        ],
+    }
     with open(path, "w") as f:
         json.dump(manifest, f, indent=2)
         f.write("\n")
