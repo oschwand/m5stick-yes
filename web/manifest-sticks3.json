@@ -1,6 +1,6 @@
 {
   "name": "M5Stick-Yes (StickS3)",
-  "version": "v1.1.1-9-g1663ce7-dirty",
+  "version": "v1.1.2-dirty",
   "new_install_prompt_erase": true,
   "builds": [
     {
@@ -22,6 +22,10 @@
         {
           "path": "sticks3/firmware.bin",
           "offset": 65536
+        },
+        {
+          "path": "sticks3/littlefs.bin",
+          "offset": 6750208
         }
       ]
     }

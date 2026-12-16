@@ -1,0 +1,18 @@
+{
+  "schema": 1,
+  "active": "crush-herdr",
+  "profiles": [
+    {
+      "name": "crush-herdr",
+      "labels": { "tap": "a", "hold": "ESC", "side": "macro" },
+      "tap": [ { "key": "q" } ],
+      "hold": [ { "key": "esc" } ],
+      "side": [
+        { "mods": [ "ctrl" ], "key": "b" },
+        { "key": "g" },
+        { "key": "b" },
+        { "key": "enter" }
+      ]
+    }
+  ]
+}

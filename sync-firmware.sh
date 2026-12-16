@@ -6,7 +6,10 @@
 # offset, so a browser flash never touches the gaps between the parts -
 # most importantly the NVS partition (0x9000-0xE000), where the BLE bond
 # keys live. A web re-flash of a paired stick therefore keeps the bond;
-# only the erase toggle wipes NVS.
+# only the erase toggle wipes NVS. The data partition is a part like the
+# others: nothing is embedded in the firmware, so every flash installs the
+# default key-profile settings built from data/ - and a re-flash resets
+# any custom profiles on the stick back to that default.
 #
 # Web Serial requires a secure context: serve web/ over https, or from
 # localhost for testing (e.g. `python3 -m http.server -d web 8000`).
@@ -31,6 +34,21 @@ else
 fi
 
 pio run
+pio run -t buildfs  # LittleFS settings images from data/ (both targets)
+
+# The settings images must cover the whole data partition: ESP Web Tools
+# writes parts as-is, so a short image would leave stale blocks behind on
+# a re-flash and corrupt the filesystem. They must also carry the settings
+# file itself (an empty data/ directory would otherwise fail silently).
+MKLITTLEFS="$HOME/.platformio/packages/tool-mklittlefs/mklittlefs"
+[ "$(wc -c < "$BUILD_PLUS/littlefs.bin")" -eq $((0xE0000)) ] || {
+    echo "unexpected C Plus littlefs image size"; exit 1; }
+[ "$(wc -c < "$BUILD_S3/littlefs.bin")" -eq $((0x180000)) ] || {
+    echo "unexpected StickS3 littlefs image size"; exit 1; }
+"$MKLITTLEFS" -l -s $((0xE0000)) "$BUILD_PLUS/littlefs.bin" | grep -q settings.json || {
+    echo "C Plus littlefs image has no settings.json"; exit 1; }
+"$MKLITTLEFS" -l -s $((0x180000)) "$BUILD_S3/littlefs.bin" | grep -q settings.json || {
+    echo "StickS3 littlefs image has no settings.json"; exit 1; }
 
 # ESP Web Tools writes each part as-is, with no header patching the way
 # CLI esptool does on upload, so the staged bootloaders must already carry
@@ -57,6 +75,7 @@ cp "$BUILD_PLUS/bootloader.bin" web/m5stick-c-plus/bootloader.bin
 cp "$BUILD_PLUS/partitions.bin" web/m5stick-c-plus/partitions.bin
 cp "$BOOT_APP0" web/m5stick-c-plus/boot_app0.bin
 cp "$BUILD_PLUS/firmware.bin" web/m5stick-c-plus/firmware.bin
+cp "$BUILD_PLUS/littlefs.bin" web/m5stick-c-plus/littlefs.bin
 
 # StickS3: the bootloader lives at 0x0 and the flash parameters are kept
 # from the built image (exactly what CLI esptool writes).
@@ -64,6 +83,7 @@ cp "$BUILD_S3/bootloader.bin" web/sticks3/bootloader.bin
 cp "$BUILD_S3/partitions.bin" web/sticks3/partitions.bin
 cp "$BOOT_APP0" web/sticks3/boot_app0.bin
 cp "$BUILD_S3/firmware.bin" web/sticks3/firmware.bin
+cp "$BUILD_S3/littlefs.bin" web/sticks3/littlefs.bin
 
 "$PYTHON" - "$VERSION" <<'EOF'
 import json
@@ -75,12 +95,14 @@ parts = {
         ("m5stick-c-plus/partitions.bin", 0x8000),
         ("m5stick-c-plus/boot_app0.bin", 0xE000),
         ("m5stick-c-plus/firmware.bin", 0x10000),
+        ("m5stick-c-plus/littlefs.bin", 0x310000),
     ],
     "web/manifest-sticks3.json": [
         ("sticks3/bootloader.bin", 0x0),
         ("sticks3/partitions.bin", 0x8000),
         ("sticks3/boot_app0.bin", 0xE000),
         ("sticks3/firmware.bin", 0x10000),
+        ("sticks3/littlefs.bin", 0x670000),
     ],
 }
 for path, parts_list in parts.items():

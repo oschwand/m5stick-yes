@@ -1,6 +1,6 @@
 {
   "name": "M5Stick-Yes (M5Stick-C Plus)",
-  "version": "v1.1.1-9-g1663ce7-dirty",
+  "version": "v1.1.2-dirty",
   "new_install_prompt_erase": true,
   "builds": [
     {
@@ -22,6 +22,10 @@
         {
           "path": "m5stick-c-plus/firmware.bin",
           "offset": 65536
+        },
+        {
+          "path": "m5stick-c-plus/littlefs.bin",
+          "offset": 3211264
         }
       ]
     }
