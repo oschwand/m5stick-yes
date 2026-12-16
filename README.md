@@ -31,9 +31,9 @@ driven the same way. The exact keys are listed under Key profiles.
   same host at the same time.
 - LCD shows the title, battery percent, BLE connection status, the active
   profile's name, and its key hints.
-- Battery percent comes from the board's power-management stack (M5Unified's
-  `getBatteryLevel` on the StickS3; a voltage-based estimate on the C Plus)
-  and is reported to the host over BLE.
+- Battery percent comes from M5Unified's `getBatteryLevel` estimate on both
+  boards (over the AXP192 on the C Plus, over the M5PM1 on the StickS3) and
+  is reported to the host over BLE.
 - After 15 s without motion or button presses, the device enters deep sleep.
   Moving the device wakes it. A wake is a full reboot; BLE re-advertises and
   bonded hosts reconnect within 1 to 3 s. A button press does not wake a

@@ -1,16 +1,19 @@
 #include <BleKeyboard.h>
 #include <esp_mac.h>
 
-#if defined(BOARD_M5STICK_S3)
-// M5Stack StickS3 (ESP32-S3): M5Unified + M5PM1 + SparkFun BMI270 driver.
+// One backend for both sticks: M5Unified detects the M5Stick-C Plus 1.1
+// (ESP32, AXP192 + MPU6886 + ST7789 + GPIO2 buzzer) and the StickS3
+// (ESP32-S3, M5PM1 + BMI270) at runtime and presents a single API for
+// power, IMU, display and speaker.
 #include <M5Unified.h>
-#include <M5PM1.h>
 #include <Wire.h>
+#if defined(BOARD_M5STICK_S3)
+// M5Stack StickS3 (ESP32-S3): M5PM1 PMU + SparkFun BMI270 wake driver.
+#include <M5PM1.h>
 #include "SparkFun_BMI270_Arduino_Library.h"
 #include <BLESecurity.h>
 #else
-// M5Stick-C Plus 1.1 (ESP32): M5StickCPlus library.
-#include <M5StickCPlus.h>
+// M5Stick-C Plus 1.1 (ESP32): deep-sleep wake sources via the ESP32 RTC.
 #include <driver/gpio.h>
 #include <driver/rtc_io.h>
 #include <esp_sleep.h>
@@ -26,20 +29,28 @@
 #define IDLE_SLEEP_MS 60000
 
 // Big-button click feedback through the speaker on both boards: the C Plus
-// buzzer and the StickS3 I2S speaker (ES8311 codec; M5Unified powers it only
-// while a tone plays). Set CLICK_BEEP_ENABLED to 0 to silence the clicks.
+// buzzer and the StickS3 I2S speaker are both driven by M5.Speaker (buzzer
+// mode on the C Plus; M5Unified powers the StickS3's ES8311 codec stage
+// only while a tone plays). Set CLICK_BEEP_ENABLED to 0 to silence the
+// clicks.
 #define CLICK_BEEP_ENABLED 1
 #define CLICK_BEEP_FREQ 3200    // Hz
 #define CLICK_BEEP_DURATION 60  // ms
-#if defined(BOARD_M5STICK_S3)
-#define CLICK_BEEP_VOLUME 128  // I2S master volume; the C Plus buzzer has none
-#endif
+#define CLICK_BEEP_VOLUME 128  // speaker volume (I2S on the StickS3, PWM duty
+                               // on the C Plus buzzer)
 
-// Screen brightness (0-100): the StickS3 maps it onto its 0-255 backlight
-// PWM, and the C Plus helper (Axp.ScreenBreath) onto the AXP192 LDO2
-// voltage - its 2.5-3.2 V span is the helper's floor and ceiling (anything
-// below 2.5 V would need the raw 0x28 write).
+// Screen brightness (0-100), scaled to M5.Lcd.setBrightness's 0-255 range:
+// the StickS3 maps it onto its backlight PWM. The C Plus maps it onto the
+// AXP192 LDO2 voltage in coarse 100 mV steps (M5GFX's Light_M5StickC
+// writes reg 0x28, span 1.8-3.3 V): 16 there reproduces the 2.5 V the old
+// Axp.ScreenBreath helper produced at 12 (its span was 2.5-3.2 V), because
+// the same nominal percentage lands one voltage step dimmer on the wider
+// span.
+#if defined(BOARD_M5STICK_S3)
 #define BACKLIGHT_BRIGHTNESS 12
+#else
+#define BACKLIGHT_BRIGHTNESS 16
+#endif
 
 // ---------------------------------------------------------------------------
 // Motion sleep
@@ -51,13 +62,11 @@
 // device asks the PMU to cut all power except the IMU rail (L1 power hold);
 // motion then wakes the PMU, which re-runs the power-on sequence. Both paths
 // reboot the ESP32 from scratch, so BLE hosts reconnect on their own.
-#if defined(BOARD_M5STICK_S3)
+// Awake-motion polling is shared: M5.Imu reports g floats on both IMUs.
 constexpr float kMotionThresholdG = 0.075f;  // g units (M5.Imu reports g);
                                              // matches 300 counts at 4096/g
-#else
-constexpr int16_t kMotionThreshold = 300;    // awake ADC counts; +/-8g = 4096 counts/g
-constexpr uint8_t kWomThresholdLsb = 20;     // WOM LSBs at +/-16g = 2048 counts/g (~10 mg)
-#endif
+constexpr uint8_t kWomThresholdLsb = 20;     // C Plus MPU6886 WOM LSBs at
+                                             // +/-16g = 2048 counts/g (~10 mg)
 
 namespace {
 
@@ -96,6 +105,7 @@ M5PM1 pm1;
 bool pm1_ok = false;
 BMI270 imu;  // only used to arm the any-motion wake interrupt before sleep;
              // awake-mode motion polling goes through M5.Imu
+#endif
 int8_t i2c_sda = -1;  // internal I2C pins, recorded in setup() for the sleep path
 int8_t i2c_scl = -1;
 
@@ -103,26 +113,14 @@ int8_t i2c_scl = -1;
 float n_last_ax = 0.0f;
 float n_last_ay = 0.0f;
 float n_last_az = 0.0f;
-#else
-// Awake-mode motion baseline (RAM only; scale is the Init() default +/-8g).
-int16_t n_last_ax = 0;
-int16_t n_last_ay = 0;
-int16_t n_last_az = 0;
-#endif
 
 uint8_t battery_percent() {
-#if defined(BOARD_M5STICK_S3)
-  // M5Unified's own estimate over the PM1 (a 3.3-4.15 V linear mapping in
-  // Power_Class::getBatteryLevel; negative on a read error).
+  // M5Unified's own estimate on both boards (Power_Class::getBatteryLevel:
+  // the AXP192 battery voltage with a charge-current term on the C Plus, a
+  // 3.3-4.15 V linear mapping over the PM1 on the StickS3; negative on a
+  // read error).
   const std::int32_t level = M5.Power.getBatteryLevel();
   return level > 0 ? static_cast<uint8_t>(level) : 0;
-#else
-  // The M5StickCPlus library has no percent helper: approximate from the
-  // AXP192 battery voltage.
-  const float voltage = M5.Axp.GetBatVoltage();
-  const float percent = (voltage - 3.3f) / (4.2f - 3.3f) * 100.0f;
-  return static_cast<uint8_t>(constrain(percent, 0.0f, 100.0f));
-#endif
 }
 
 // Bluetooth glyph in a 13x21 box: full-height stem, two arms from its middle
@@ -249,47 +247,34 @@ void update_connection_line(bool connected) {
 }
 
 // Idle power-down stage 1: blank the screen but stay awake and connected,
-// so motion, a key press or a connection change restores it instantly. The
-// C Plus cut is backlight-only (AXP192 LDO2), so the panel keeps its
-// content; the StickS3 puts the ST7789 to sleep as well (M5GFX sleep()),
-// which is why wake_screen() repaints it there.
+// so motion, a key press or a connection change restores it instantly.
+// M5GFX's sleep() gates the backlight (PWM on the StickS3, AXP192 LDO2
+// voltage on the C Plus) and puts the ST7789 to sleep on both boards,
+// which is why wake_screen() repaints the whole UI after wake.
 void blank_screen() {
   screen_off = true;
-#if defined(BOARD_M5STICK_S3)
   M5.Lcd.sleep();
-#else
-  M5.Axp.SetLDO2(false);
-#endif
 }
 
 // Instant restore after blank_screen(). No-op while the screen is lit.
+// wakeup() brings the ST7789 out of sleep and restores the saved backlight
+// level on both boards.
 void wake_screen() {
   if (!screen_off) {
     return;
   }
   screen_off = false;
-#if defined(BOARD_M5STICK_S3)
   M5.Lcd.wakeup();
   delay(120);  // ST7789 accepts no commands within 120 ms of SLPOUT
   draw_ui();
-#else
-  M5.Axp.SetLDO2(true);
-#endif
   update_connection_line(was_connected);
   push_battery_level();
 }
 
-#if defined(BOARD_M5STICK_S3)
 bool awake_moved(float ax, float ay, float az) {
   return fabsf(ax - n_last_ax) > kMotionThresholdG || fabsf(ay - n_last_ay) > kMotionThresholdG ||
          fabsf(az - n_last_az) > kMotionThresholdG;
 }
-#else
-bool awake_moved(int16_t ax, int16_t ay, int16_t az) {
-  return abs(ax - n_last_ax) > kMotionThreshold || abs(ay - n_last_ay) > kMotionThreshold ||
-         abs(az - n_last_az) > kMotionThreshold;
-}
-#endif
 
 // The Bluedroid build of the BLE Keyboard library sends each HID report as
 // setValue()+notify() with no pacing (its setDelay() only applies to the
@@ -306,15 +291,11 @@ void tap_key(uint8_t key) {
   ble_keyboard->release(key);
 }
 
-// Big-button click feedback: the C Plus chirps its buzzer (the Beep class,
-// muted by M5.update() after CLICK_BEEP_DURATION), the StickS3 plays the
-// same tone through its I2S speaker (the speaker task stops it on time).
+// Big-button click feedback: M5.Speaker drives the C Plus buzzer (buzzer
+// mode; the tone stops on time) and the StickS3 I2S speaker (the speaker
+// task stops it on time) with the same call.
 void click_feedback() {
-#if defined(BOARD_M5STICK_S3)
   M5.Speaker.tone(CLICK_BEEP_FREQ, CLICK_BEEP_DURATION);
-#else
-  M5.Beep.beep();
-#endif
 }
 
 // Send one of the active profile's key sequences. Modifier bits are
@@ -411,6 +392,67 @@ void enter_deep_sleep() {
 
 #else
 
+// Arm the MPU6886 hardware wake-on-motion interrupt (active low on INT ->
+// GPIO35). M5Unified has no wake-on-motion API, so this ports the register
+// sequence the M5StickCPlus library's MPU6886::enableWakeOnMotion ran,
+// written over Wire once enter_deep_sleep() has re-claimed the internal bus.
+// Sensor at I2C 0x68; WHO_AM_I (0x75) reads 0x19.
+bool mpu6886_arm_wake_on_motion(uint8_t wom_threshold_lsb) {
+  const int kAddr = 0x68;  // int: Wire.requestFrom(int, int) is the unambiguous overload
+  const auto write_reg = [&](uint8_t reg, uint8_t value) {
+    Wire.beginTransmission(kAddr);
+    Wire.write(reg);
+    Wire.write(value);
+    return Wire.endTransmission() == 0;
+  };
+  const auto read_reg = [&](uint8_t reg) -> int {
+    Wire.beginTransmission(kAddr);
+    Wire.write(reg);
+    if (Wire.endTransmission(false) != 0) {
+      return -1;
+    }
+    if (Wire.requestFrom(kAddr, 1) != 1) {
+      return -1;
+    }
+    return Wire.read();
+  };
+
+  // A dead bus must not put the stick to sleep: it would then have no wake
+  // source and only the power button could revive it. Stay awake and retry
+  // (the sensor is untouched, so motion polling keeps working).
+  if (read_reg(0x75) != 0x19) {
+    return false;
+  }
+
+  // Steps from the InvenSense wake-on-motion app note, as the old library
+  // ran them: +/-16g FSR, accel-only, 218 Hz DLPF, active-low unlatched INT,
+  // WOM on all axes, 50 Hz wake rate, accelerometer low-power cycle mode.
+  if (!write_reg(0x1C, 0x18)) {  // ACCEL_CONFIG: +/-16g (the WOM threshold
+    return false;                // scale; awake mode is +/-8g)
+  }
+  delay(10);
+  int reg = read_reg(0x6B);  // PWR_MGMT_1: clear the cycle, sleep and
+  if (reg < 0 || !write_reg(0x6B, static_cast<uint8_t>(reg) & 0x8F)) {  // gyro-standby bits
+    return false;
+  }
+  if (!write_reg(0x6C, 0x07) ||               // PWR_MGMT_2: accel on, gyro standby
+      !write_reg(0x1D, 0x21) ||               // ACCEL_CONFIG2: 218 Hz DLPF, avg 32
+      !write_reg(0x38, 0xE0) ||               // INT_ENABLE: wake-on-motion X/Y/Z
+      !write_reg(0x20, wom_threshold_lsb) ||  // ACCEL_WOM_X_THR
+      !write_reg(0x21, wom_threshold_lsb) ||  // ACCEL_WOM_Y_THR
+      !write_reg(0x22, wom_threshold_lsb) ||  // ACCEL_WOM_Z_THR
+      !write_reg(0x69, 0xC2) ||               // ACCEL_INTEL_CTRL: WOM enable, mode 1
+      !write_reg(0x19, 19)) {                 // SMPLRT_DIV: 50 Hz wake-up rate
+    return false;
+  }
+  reg = read_reg(0x37);  // INT_PIN_CFG: active low, no latch
+  if (reg < 0 || !write_reg(0x37, (static_cast<uint8_t>(reg) | 0x80) & 0xDF)) {
+    return false;
+  }
+  reg = read_reg(0x6B);          // PWR_MGMT_1: enable accelerometer
+  return reg >= 0 && write_reg(0x6B, static_cast<uint8_t>(reg) | 0x20);  // low-power cycle
+}
+
 void arm_wake_sources() {
   // MPU6886 WOM interrupt: active low on GPIO35 (wired on the StickC Plus).
   rtc_gpio_pullup_en(GPIO_NUM_35);
@@ -420,8 +462,21 @@ void arm_wake_sources() {
 }
 
 void enter_deep_sleep() {
-  M5.Imu.enableWakeOnMotion(MPU6886::AFS_16G, kWomThresholdLsb);
-  M5.Axp.SetSleep();  // backlight/LCD/mic off; DCDC1 (IMU) stays on
+  // The same internal-I2C hand-off the StickS3 path needs: M5Unified polls
+  // the IMU through M5GFX's port-1 driver on these pins, so Wire must
+  // re-claim them before the raw register writes below. The AXP192 rail
+  // cuts go through M5.Power (In_I2C) first, while that driver still owns
+  // the bus - replacing the old AXP192::SetSleep(): backlight and panel
+  // off, DCDC1 (the IMU rail) stays on.
+  M5.Power.Axp192.setLDO2(0);  // backlight off (reg 0x12 enable bit, true off)
+  M5.Power.Axp192.setLDO3(0);  // panel power off
+  Wire.end();
+  Wire.begin(i2c_sda, i2c_scl, 100000U);
+  if (!mpu6886_arm_wake_on_motion(kWomThresholdLsb)) {
+    Serial.println("imu unreachable, staying awake");
+    last_activity_ms = millis();
+    return;
+  }
   Serial.println("entering deep sleep");
   arm_wake_sources();
   esp_deep_sleep_start();
@@ -432,23 +487,44 @@ void enter_deep_sleep() {
 }  // namespace
 
 void setup() {
-#if defined(BOARD_M5STICK_S3)
   auto cfg = M5.config();
   cfg.serial_baudrate = 115200;
+#if !defined(BOARD_M5STICK_S3)
+  // The m5stick-c board definition exports ARDUINO_M5Stick_C, whose
+  // compile-time fallback board is the plain StickC (80x160 panel).
+  // Runtime detection probes the AXP192 and the ST7789V2 and picks
+  // board_M5StickCPlus; this override keeps a display-detection failure
+  // from falling back to the wrong panel.
+  cfg.fallback_board = m5::board_t::board_M5StickCPlus;
+#endif
+  // M5Unified brings the panel up dark (setBrightness(0) before panel
+  // init), so no boot-dark choreography is needed on either board.
   M5.begin(cfg);
-  M5.Lcd.setRotation(0);  // portrait 135x240, same layout as the C Plus
+#if !defined(BOARD_M5STICK_S3)
+  // Re-enable the backlight rail: enter_deep_sleep() clears the AXP192 LDO2
+  // enable bit (reg 0x12), the PMIC keeps that state across the wake reboot
+  // (it never loses power) and the old firmware's blank/sleep paths did the
+  // same, while M5Unified's backlight path writes only the voltage (reg
+  // 0x28), never the enable bit - without this, every boot after a deep
+  // sleep lights nothing. Full voltage first; the setBrightness call below
+  // writes the dim level. (The panel rail, LDO3, is re-enabled by
+  // Power.begin itself.)
+  M5.Power.Axp192.setLDO2(3000);
+#endif
+  M5.Lcd.setRotation(0);  // portrait 135x240 on both boards
   M5.Lcd.setBrightness(BACKLIGHT_BRIGHTNESS * 255 / 100);  // dimmed; wakeup() restores it
 #if CLICK_BEEP_ENABLED
   M5.Speaker.setVolume(CLICK_BEEP_VOLUME);  // big-button click feedback
 #endif
 
-  // PMU: arm IMU-motion wake (BMI270 INT1, active low, feeds PM1 pin PYG4).
-  // The PM1 and the SparkFun IMU driver speak plain TwoWire (controller 0);
-  // M5Unified keeps the internal bus on M5GFX's port-1 driver, which re-routes
-  // these pins on every IMU poll, so enter_deep_sleep() must hand them back to
-  // Wire before its PMU writes. Record the pins for that hand-off.
+  // Record the internal I2C pins for the sleep paths: both boards' deep
+  // sleep writes raw PMU/IMU registers over Wire, while M5Unified keeps the
+  // bus on M5GFX's port-1 driver, which re-routes these pins on every IMU
+  // poll - so enter_deep_sleep() must hand them back to Wire first.
   i2c_sda = M5.getPin(m5::pin_name_t::in_i2c_sda);
   i2c_scl = M5.getPin(m5::pin_name_t::in_i2c_scl);
+#if defined(BOARD_M5STICK_S3)
+  // PMU: arm IMU-motion wake (BMI270 INT1, active low, feeds PM1 pin PYG4).
   Wire.end();
   Wire.begin(i2c_sda, i2c_scl, 100000U);
   pm1_ok = pm1.begin(&Wire, M5PM1_DEFAULT_ADDR, i2c_sda, i2c_scl,
@@ -457,40 +533,17 @@ void setup() {
     pm1.gpioSetWakeEnable(M5PM1_GPIO_NUM_4, true);
     pm1.gpioSetWakeEdge(M5PM1_GPIO_NUM_4, M5PM1_GPIO_WAKE_FALLING);
   }
+#else
+  rtc_gpio_deinit(GPIO_NUM_35);  // release RTC routing after a deep-sleep wake
+#endif
   imu_ok = M5.Imu.isEnabled();
+#if defined(BOARD_M5STICK_S3)
   Serial.printf("[boot] StickS3 | bat %.2f V | imu %s | pmu %s\n",
                 M5.Power.getBatteryVoltage() / 1000.0f, imu_ok ? "ok" : "fail",
                 pm1_ok ? "ok" : "fail");
 #else
-  rtc_gpio_deinit(GPIO_NUM_35);  // release RTC routing after a deep-sleep wake
-
-  // Boot dark. Axp.begin() (inside M5.begin) ORs the backlight on for the
-  // last few register writes it makes, and on a deep-sleep wake the panel is
-  // unpowered and uninitialized right then, so that window used to flash
-  // garbage before the screen went dark again until the reveal. Power and
-  // initialize the panel while the backlight is off, so the window shows
-  // black instead. LDO3 (panel power) has no library setter, hence the raw
-  // 0x28/0x12 register writes.
-  Wire1.begin(21, 22);
-  M5.Axp.SetLDO2(false);  // backlight off before anything can light it
-  M5.Axp.Write1Byte(0x28, 0xcc);  // LDO2/LDO3 at 3.0 V (LDO3 powers the panel)
-  M5.Axp.Write1Byte(0x12, M5.Axp.Read8bit(0x12) | (1 << 3));  // LDO3: panel power
-  M5.Lcd.begin();         // panel init + fillScreen(black), still dark
-  M5.begin(false, true, true);
-  M5.Axp.SetLDO2(false);  // Axp.begin() just OR-ed the backlight on again
-  // ...and it also reset 0x28 to 3.0 V: re-dim the backlight through the
-  // library helper (it preserves the LDO3/panel nibble; the later SetLDO2
-  // on/off calls only gate the rail, so the dimmed voltage persists).
-  M5.Axp.ScreenBreath(BACKLIGHT_BRIGHTNESS);
-#if CLICK_BEEP_ENABLED
-  M5.Beep.setBeep(CLICK_BEEP_FREQ, CLICK_BEEP_DURATION);  // big-button click feedback
-#endif
-  imu_ok = M5.Imu.Init() == 0;
-  if (imu_ok) {
-    M5.Imu.getAccelAdc(&n_last_ax, &n_last_ay, &n_last_az);
-  }
   Serial.printf("[boot] C Plus | bat %.2f V | imu %s\n",
-                M5.Axp.GetBatVoltage(), imu_ok ? "ok" : "fail");
+                M5.Power.getBatteryVoltage() / 1000.0f, imu_ok ? "ok" : "fail");
 #endif
 
   // Key profiles: mount LittleFS and load /littlefs/settings.json (written
@@ -528,9 +581,6 @@ void setup() {
   draw_ui();
   push_battery_level();
   update_connection_line(false);
-#if !defined(BOARD_M5STICK_S3)
-  M5.Axp.SetLDO2(true);  // reveal the fully drawn UI
-#endif
   Serial.printf("[boot] %s advertising\n", device_name);
   last_activity_ms = millis();
 }
@@ -544,8 +594,10 @@ void loop() {
   }
 
   // Motion tracking: any acceleration jump resets the idle timer and wakes
-  // the screen; deep sleep after IDLE_SLEEP_MS of stillness.
-#if defined(BOARD_M5STICK_S3)
+  // the screen; deep sleep after IDLE_SLEEP_MS of stillness. M5.Imu serves
+  // both IMUs (MPU6886, BMI270) as g floats. The unseeded baseline trips
+  // once on the first sample (the idle timer it resets just started),
+  // which is harmless.
   if (imu_ok && M5.Imu.update()) {
     const auto imu_data = M5.Imu.getImuData();
     if (awake_moved(imu_data.accel.x, imu_data.accel.y, imu_data.accel.z)) {
@@ -559,22 +611,6 @@ void loop() {
       enter_deep_sleep();
     }
   }
-#else
-  if (imu_ok) {
-    int16_t ax, ay, az;
-    M5.Imu.getAccelAdc(&ax, &ay, &az);
-    if (awake_moved(ax, ay, az)) {
-      last_activity_ms = millis();
-      wake_screen();
-    }
-    n_last_ax = ax;
-    n_last_ay = ay;
-    n_last_az = az;
-    if (millis() - last_activity_ms >= IDLE_SLEEP_MS) {
-      enter_deep_sleep();
-    }
-  }
-#endif
 
   // Stage 1 of the idle power-down: blank the screen while staying awake
   // and connected (deep sleep, stage 2, is checked in the motion blocks).
