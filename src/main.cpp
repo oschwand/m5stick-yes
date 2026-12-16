@@ -35,6 +35,12 @@
 #define CLICK_BEEP_VOLUME 128  // I2S master volume; the C Plus buzzer has none
 #endif
 
+// Screen brightness (0-100): the StickS3 maps it onto its 0-255 backlight
+// PWM, and the C Plus helper (Axp.ScreenBreath) onto the AXP192 LDO2
+// voltage - its 2.5-3.2 V span is the helper's floor and ceiling (anything
+// below 2.5 V would need the raw 0x28 write).
+#define BACKLIGHT_BRIGHTNESS 12
+
 // ---------------------------------------------------------------------------
 // Motion sleep
 // ---------------------------------------------------------------------------
@@ -431,6 +437,7 @@ void setup() {
   cfg.serial_baudrate = 115200;
   M5.begin(cfg);
   M5.Lcd.setRotation(0);  // portrait 135x240, same layout as the C Plus
+  M5.Lcd.setBrightness(BACKLIGHT_BRIGHTNESS * 255 / 100);  // dimmed; wakeup() restores it
 #if CLICK_BEEP_ENABLED
   M5.Speaker.setVolume(CLICK_BEEP_VOLUME);  // big-button click feedback
 #endif
@@ -466,11 +473,15 @@ void setup() {
   // 0x28/0x12 register writes.
   Wire1.begin(21, 22);
   M5.Axp.SetLDO2(false);  // backlight off before anything can light it
-  M5.Axp.Write1Byte(0x28, 0xcc);                              // LDO2/LDO3 at 3.0 V
+  M5.Axp.Write1Byte(0x28, 0xcc);  // LDO2/LDO3 at 3.0 V (LDO3 powers the panel)
   M5.Axp.Write1Byte(0x12, M5.Axp.Read8bit(0x12) | (1 << 3));  // LDO3: panel power
   M5.Lcd.begin();         // panel init + fillScreen(black), still dark
   M5.begin(false, true, true);
   M5.Axp.SetLDO2(false);  // Axp.begin() just OR-ed the backlight on again
+  // ...and it also reset 0x28 to 3.0 V: re-dim the backlight through the
+  // library helper (it preserves the LDO3/panel nibble; the later SetLDO2
+  // on/off calls only gate the rail, so the dimmed voltage persists).
+  M5.Axp.ScreenBreath(BACKLIGHT_BRIGHTNESS);
 #if CLICK_BEEP_ENABLED
   M5.Beep.setBeep(CLICK_BEEP_FREQ, CLICK_BEEP_DURATION);  // big-button click feedback
 #endif
