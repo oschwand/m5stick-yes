@@ -106,12 +106,17 @@ int16_t n_last_az = 0;
 
 uint8_t battery_percent() {
 #if defined(BOARD_M5STICK_S3)
-  const float voltage = M5.Power.getBatteryVoltage() / 1000.0f;  // reported in mV
+  // M5Unified's own estimate over the PM1 (a 3.3-4.15 V linear mapping in
+  // Power_Class::getBatteryLevel; negative on a read error).
+  const std::int32_t level = M5.Power.getBatteryLevel();
+  return level > 0 ? static_cast<uint8_t>(level) : 0;
 #else
+  // The M5StickCPlus library has no percent helper: approximate from the
+  // AXP192 battery voltage.
   const float voltage = M5.Axp.GetBatVoltage();
-#endif
   const float percent = (voltage - 3.3f) / (4.2f - 3.3f) * 100.0f;
   return static_cast<uint8_t>(constrain(percent, 0.0f, 100.0f));
+#endif
 }
 
 // Bluetooth glyph in a 13x21 box: full-height stem, two arms from its middle
