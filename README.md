@@ -34,10 +34,13 @@ driven the same way. The exact keys are listed under Key profiles.
 - Battery percent comes from M5Unified's `getBatteryLevel` estimate on both
   boards (over the AXP192 on the C Plus, over the M5PM1 on the StickS3) and
   is reported to the host over BLE.
-- After 15 s without motion or button presses, the device enters deep sleep.
-  Moving the device wakes it. A wake is a full reboot; BLE re-advertises and
-  bonded hosts reconnect within 1 to 3 s. A button press does not wake a
-  sleeping device.
+- Idle power-down is staged, with the timings in `settings.json` (shipped
+  default: screen blank after 3 s of stillness - wake is instant, on motion,
+  a key press or a connection change; deep sleep after 15 s - moving the
+  device wakes it, a wake is a full reboot, BLE re-advertises and bonded
+  hosts reconnect within 1 to 3 s, and a button press does not wake a
+  sleeping device; full power-off after 60 s - nothing automatic wakes it,
+  only the power button or plugging USB).
 
 ## Supported hardware
 
@@ -50,66 +53,112 @@ driven the same way. The exact keys are listed under Key profiles.
 
 The key mapping is data, not firmware: a JSON file named `settings.json` at
 the root of the stick's LittleFS data partition holds any number of named
-profiles. Each
-profile maps the three gestures to key sequences, and the file's `active`
-field picks the one in use. The default settings are part of the flash
-payload — a LittleFS image built from the repository's `data/settings.json`
-— so installing the firmware installs the settings with it, and no default
-exists inside the firmware. A stick without a valid settings file keeps
-working as a Bluetooth keyboard but every key is disabled: the screen
-shows "no settings" and the `[cfg]` line on the serial console names the
-reason.
+profiles, each mapping the two buttons' three gestures (short press, long
+press, double press) to key sequences; the first profile is the one in use.
+The file also carries the device-wide settings: the idle power ladder, the
+click beep and the screen brightness. The default settings are part of the
+flash payload — a LittleFS image built from the repository's
+`data/settings.json` — so installing the firmware installs the settings
+with it. No profile is embedded in the firmware (a stick without a valid
+settings file keeps working as a Bluetooth keyboard but every key is
+disabled: the screen shows "no settings" and the `[cfg]` line on the
+serial console names the reason), while the power/beep/screen sections
+fall back to built-in values so a settings-less stick still blanks, sleeps
+and beeps on its own.
 
 | Input | Fires | Default profile |
 |---|---|---|
-| Big button, tap (released under 500 ms) | on release | `q` (lands as `a` on an AZERTY host) |
-| Big button, hold 500 ms or more, release | on release | `esc` |
-| Side button, release | on release | `ctrl+b`, `g`, `b`, `enter` (Herdr: go to the agent asking for user confirmation) |
+| Big button, short press (released under 500 ms) | on release | `q` (lands as `a` on an AZERTY host) |
+| Big button, long press (held 500 ms or more) | on release | `esc` |
+| Big button, double press | on the second release | disabled (empty) |
+| Side button, short press | on release | `ctrl+b`, `g`, `b`, `enter` (Herdr: go to the agent asking for user confirmation) |
+| Side button, long press | on release | disabled (empty) |
+| Side button, double press | on the second release | disabled (empty) |
 
 Every action fires when the button is released, never on press, so nothing
-is sent while the button is still being held. An empty sequence in the
-profile disables that gesture.
+is sent while the button is still being held. A double press is a second
+press starting within 350 ms of the first release, and it fires on the
+second release however long that press is held. An empty or missing
+sequence in the profile disables the gesture. Configuring a double-press
+action delays that button's single press by the 350 ms double-press window
+(the window only opens when a double action exists, so the shipped
+profile's single presses stay instant).
 
 ### File format
 
 ```json
 {
   "schema": 1,
-  "active": "crush-herdr",
+  "power": {
+    "screen_off": 3,
+    "deepsleep": 15,
+    "poweroff": 60
+  },
+  "beep": {
+    "enabled": true,
+    "freq": 3200,
+    "duration": 60,
+    "volume": 128
+  },
+  "screen": {
+    "brightness": 16
+  },
   "profiles": [
     {
       "name": "crush-herdr",
       "labels": { "tap": "a", "hold": "ESC", "side": "macro" },
-      "tap": [ { "key": "q" } ],
-      "hold": [ { "key": "esc" } ],
-      "side": [
-        { "mods": [ "ctrl" ], "key": "b" },
-        { "key": "g" },
-        { "key": "b" },
-        { "key": "enter" }
-      ]
+      "front": {
+        "short": [ { "key": "q" } ],
+        "long": [ { "key": "esc" } ],
+        "double": []
+      },
+      "side": {
+        "short": [
+          { "mods": [ "ctrl" ], "key": "b" },
+          { "key": "g" },
+          { "key": "b" },
+          { "key": "enter" }
+        ],
+        "long": [],
+        "double": []
+      }
     }
   ]
 }
 ```
 
 - `schema`: optional; must be `1` if present.
-- `active`: the profile to run, by name or 0-based index; defaults to the
-  first profile. Up to 16 profiles, 16 steps per action and 4096 bytes per
-  file.
-- `tap`, `hold`, `side`: the three gestures. Each step has a `key` and
+- `power`: the idle ladder, in seconds of stillness. `screen_off` blanks
+  the screen (the device stays awake and connected), `deepsleep` enters
+  motion-wakeable deep sleep, `poweroff` powers the stick off fully (only
+  the power button or plugging USB revive it). `0` disables a stage;
+  missing fields keep the built-in defaults (10 s / 60 s / off).
+- `beep`: the big-button click feedback - `enabled` (boolean), `freq` in
+  Hz, `duration` in ms, `volume` 0-255. Defaults: on, 3200 Hz, 60 ms, 128.
+- `screen`: `brightness`, 0-100. Default 16 on the C Plus (12 on the
+  StickS3 when the field is absent).
+- `profiles`: the first profile is the one in use. Up to 16 profiles, 16
+  steps per action and 4096 bytes per file.
+- `front` and `side`: the big and the side button, each with `short`,
+  `long` and `double` gesture sequences. Each step has a `key` and
   optional `mods`. A missing or empty sequence disables the gesture.
 - A `key` is either a single character (`"q"`; uppercase auto-shifts) or a
   name: `enter`, `esc`, `backspace`, `tab`, `space`, `capslock`, `delete`,
   `insert`, `printscreen`, `home`, `end`, `pgup`, `pgdn`, `up`, `down`,
   `left`, `right`, `f1` to `f24`.
 - Mods: `ctrl`, `shift`, `alt`, `gui`, `altgr`, `rctrl`, `rshift`, `rgui`.
-- `labels`: optional strings for the screen rows (up to 11 characters);
-  they default to the transmitted key (`Ctrl+B`) or `macro` for sequences.
-- Strict validation: an unknown key or modifier name, or a step without a
-  `key`, rejects the whole file. The stick then runs with no settings (all
-  keys disabled), the `[cfg]` line on the serial console names the exact
-  problem, and the offending file is left in place for its author to fix.
+- `labels`: optional strings for the screen rows (up to 11 characters).
+  The keys keep their historical names - `tap`, `hold` and `side`,
+  labeling the big-button short, big-button long and side-button rows.
+  They default to the transmitted key (`Ctrl+B`) or `macro` for sequences.
+- Strict validation: an unknown key or modifier name, a step without a
+  `key`, or a mistyped or out-of-range device setting rejects the whole
+  file. The stick then runs with no settings (all keys disabled, device
+  settings at their built-in defaults), the `[cfg]` line on the serial
+  console names the exact problem, and the offending file is left in place
+  for its author to fix. A file that parses but configures no action
+  anywhere (a pre-schema-1 file's flat `tap`/`hold` fields are now ignored)
+  is reported as `no actions configured` on the same line.
 
 ### Host layout
 
@@ -118,7 +167,7 @@ physical key codes and the host applies its own layout on top, so a profile
 names the physical key for the glyph it wants: `"q"` lands as `a` on an
 AZERTY host and `a` on a QWERTY host. The choice belongs to whoever writes
 the file. The shipped default (`data/settings.json`) targets AZERTY hosts;
-for QWERTY hosts change its `"tap"` key to `"a"`. Control keys (`esc`,
+for QWERTY hosts change its `front.short` key to `"a"`. Control keys (`esc`,
 `enter`, the modifiers) are layout independent.
 
 ### Changing the profiles

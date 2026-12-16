@@ -1,4 +1,4 @@
-#include "keyprofiles.h"
+#include "settings.h"
 
 #include <ArduinoJson.h>
 #include <BleKeyboard.h>
@@ -7,7 +7,7 @@
 #include <stdio.h>
 #include <string.h>
 
-namespace keyprofiles {
+namespace settings {
 namespace {
 
 // Opened through the Arduino LittleFS wrapper, which prefixes the
@@ -54,9 +54,22 @@ const ModNameEntry kModNameEntries[] = {
 
 // Parsed state. init() guarantees g_profile_count >= 1; a failed parse
 // leaves it at 0 until init() installs the synthetic no-settings profile.
+// The first profile is the one the buttons run (there is no "active"
+// field in the schema).
 Profile g_profiles[kMaxProfiles];
 size_t g_profile_count = 0;
-size_t g_active_index = 0;
+
+// Device-wide sections with built-in fallbacks (the pre-settings firmware
+// values), used whenever the file leaves a field or the whole file out.
+// Brightness: the StickS3's PWM backlight preferred 12 where the C Plus's
+// LDO2-voltage light wanted 16 (its wider span lands a step dimmer).
+PowerSettings g_power = {10, 60, 0};
+BeepSettings g_beep = {true, 3200, 60, 128};
+#if defined(BOARD_M5STICK_S3)
+ScreenSettings g_screen = {12};
+#else
+ScreenSettings g_screen = {16};
+#endif
 
 // Config file scratch buffer (bss, not stack: the C Plus keeps loopTask
 // stack headroom tight). Reused across boots' parses.
@@ -183,10 +196,115 @@ void derive_label(char* buf, size_t cap, const KeyStep* steps, uint8_t count) {
   append_truncated(buf, cap, key_name);
 }
 
-// Parses a configuration document into g_profiles. On success sets
-// g_profile_count / g_active_index; on failure note carries the reason and
-// the globals are left for the next parse to overwrite (count stays 0).
-// note may also carry a warning on success (e.g. an unmatched "active").
+// One integer setting: absent keeps the current value; present must be an
+// integer in [0, max], else the whole file is rejected. path names the
+// field in the [cfg] reason (e.g. "power.deepsleep").
+bool parse_int_field(const JsonObject& obj, const char* key, const char* path, uint32_t max,
+                     uint16_t* out, char* note) {
+  const JsonVariant value = obj[key];
+  if (value.isNull()) {
+    return true;
+  }
+  if (!value.is<int>()) {
+    snprintf(note, kNoteLen, "parse error: %s is not an integer", path);
+    return false;
+  }
+  const int raw = value.as<int>();
+  if (raw < 0 || static_cast<uint32_t>(raw) > max) {
+    snprintf(note, kNoteLen, "parse error: %s out of range (0-%u)", path, (unsigned)max);
+    return false;
+  }
+  *out = static_cast<uint16_t>(raw);
+  return true;
+}
+
+// One boolean setting: absent keeps the current value; present must be a
+// JSON boolean, else the whole file is rejected.
+bool parse_bool_field(const JsonObject& obj, const char* key, const char* path, bool* out,
+                      char* note) {
+  const JsonVariant value = obj[key];
+  if (value.isNull()) {
+    return true;
+  }
+  if (!value.is<bool>()) {
+    snprintf(note, kNoteLen, "parse error: %s is not a boolean", path);
+    return false;
+  }
+  *out = value.as<bool>();
+  return true;
+}
+
+// The device-wide sections ("power", "beep", "screen"), parsed into the
+// out params (seeded with the built-in defaults by the caller, committed
+// only when the whole file parses). Missing fields (or the whole section)
+// keep the current values; anything present but mistyped or out of range
+// rejects the file.
+bool parse_device_sections(const JsonObject& root, PowerSettings* power_out,
+                           BeepSettings* beep_out, ScreenSettings* screen_out, char* note) {
+  for (const char* section : {"power", "beep", "screen"}) {
+    const JsonVariant value = root[section];
+    if (value.isNull()) {
+      continue;  // section not configured: built-in defaults apply
+    }
+    if (!value.is<JsonObject>()) {
+      snprintf(note, kNoteLen, "parse error: \"%s\" is not an object", section);
+      return false;
+    }
+  }
+
+  const JsonObject power = root["power"].as<JsonObject>();
+  if (!power.isNull()) {
+    if (!parse_int_field(power, "screen_off", "power.screen_off", 0xFFFF,
+                         &power_out->screen_off_s, note)) {
+      return false;
+    }
+    if (!parse_int_field(power, "deepsleep", "power.deepsleep", 0xFFFF,
+                         &power_out->deepsleep_s, note)) {
+      return false;
+    }
+    if (!parse_int_field(power, "poweroff", "power.poweroff", 0xFFFF, &power_out->poweroff_s,
+                         note)) {
+      return false;
+    }
+  }
+
+  const JsonObject beep = root["beep"].as<JsonObject>();
+  if (!beep.isNull()) {
+    if (!parse_bool_field(beep, "enabled", "beep.enabled", &beep_out->enabled, note)) {
+      return false;
+    }
+    if (!parse_int_field(beep, "freq", "beep.freq", 0xFFFF, &beep_out->freq_hz, note)) {
+      return false;
+    }
+    if (!parse_int_field(beep, "duration", "beep.duration", 0xFFFF, &beep_out->duration_ms,
+                         note)) {
+      return false;
+    }
+    uint16_t volume = beep_out->volume;
+    if (!parse_int_field(beep, "volume", "beep.volume", 0xFF, &volume, note)) {
+      return false;
+    }
+    beep_out->volume = static_cast<uint8_t>(volume);
+  }
+
+  const JsonObject screen = root["screen"].as<JsonObject>();
+  if (!screen.isNull()) {
+    uint16_t brightness = screen_out->brightness;
+    if (!parse_int_field(screen, "brightness", "screen.brightness", 100, &brightness, note)) {
+      return false;
+    }
+    screen_out->brightness = static_cast<uint8_t>(brightness);
+  }
+  return true;
+}
+
+// Parses a configuration document into g_profiles / g_power / g_beep /
+// g_screen. On success sets g_profile_count (the first profile is the one
+// in use) and commits the device-wide sections; on failure note carries
+// the reason and nothing is committed (count stays 0, the device sections
+// keep their built-in defaults - the verdict is all-or-nothing, like every
+// other parse error).
+// note may also carry a warning on success (e.g. "no actions configured").
 bool parse_config(const char* json, char* note) {
   note[0] = '\0';
 
@@ -206,6 +324,12 @@ bool parse_config(const char* json, char* note) {
     snprintf(note, kNoteLen, "parse error: unsupported schema (want 1)");
     return false;
   }
+  PowerSettings power = g_power;
+  BeepSettings beep = g_beep;
+  ScreenSettings screen = g_screen;
+  if (!parse_device_sections(root, &power, &beep, &screen, note)) {
+    return false;
+  }
   const JsonArray profiles = root["profiles"].as<JsonArray>();
   if (profiles.isNull()) {
     snprintf(note, kNoteLen, "parse error: missing \"profiles\" array");
@@ -222,6 +346,7 @@ bool parse_config(const char* json, char* note) {
   }
 
   size_t parsed = 0;
+  size_t configured_steps = 0;  // across every profile and gesture
   for (const JsonVariant profile_value : profiles) {
     const JsonObject profile = profile_value.as<JsonObject>();
     if (profile.isNull()) {
@@ -238,72 +363,95 @@ bool parse_config(const char* json, char* note) {
       snprintf(out.name, sizeof(out.name), "%.23s", name);
     }
 
-    struct ActionFields {
+    // Buttons ("front"/"side"), each with its "short"/"long"/"double"
+    // gesture sequences. A missing button or gesture is simply
+    // unconfigured (that gesture sends nothing).
+    struct ButtonFields {
       const char* field;
-      KeyStep* steps;
-      uint8_t* count;
+      ButtonActions* actions;
     };
-    const ActionFields actions[] = {
-        {"tap", out.tap, &out.tap_count},
-        {"hold", out.hold, &out.hold_count},
-        {"side", out.side, &out.side_count},
+    const ButtonFields buttons[] = {
+        {"front", &out.front},
+        {"side", &out.side},
     };
-    for (const ActionFields& action : actions) {
-      const JsonArray step_list = profile[action.field].as<JsonArray>();
-      if (step_list.isNull()) {
-        continue;  // action not configured: the gesture sends nothing
+    struct GestureFields {
+      const char* field;
+      Gesture gesture;
+    };
+    const GestureFields gestures[] = {
+        {"short", Gesture::kShort},
+        {"long", Gesture::kLong},
+        {"double", Gesture::kDouble},
+    };
+    for (const ButtonFields& button : buttons) {
+      const JsonObject button_obj = profile[button.field].as<JsonObject>();
+      if (button_obj.isNull()) {
+        continue;  // button not configured: its gestures send nothing
       }
-      if (step_list.size() > kMaxSteps) {
-        snprintf(note, kNoteLen, "parse error: profiles[%u].%s: more than %u steps",
-                 (unsigned)parsed, action.field, (unsigned)kMaxSteps);
-        return false;
-      }
-      uint8_t step_count = 0;
-      for (const JsonVariant step_value : step_list) {
-        const JsonObject step = step_value.as<JsonObject>();
-        if (step.isNull()) {
-          snprintf(note, kNoteLen, "parse error: profiles[%u].%s[%u] is not an object",
-                   (unsigned)parsed, action.field, (unsigned)step_count);
+      for (const GestureFields& gesture : gestures) {
+        const JsonArray step_list = button_obj[gesture.field].as<JsonArray>();
+        if (step_list.isNull()) {
+          continue;  // gesture not configured: it sends nothing
+        }
+        // Error paths name the full field: profiles[0].front.short[2]
+        char field[20];
+        snprintf(field, sizeof(field), "%s.%s", button.field, gesture.field);
+        if (step_list.size() > kMaxSteps) {
+          snprintf(note, kNoteLen, "parse error: profiles[%u].%s: more than %u steps",
+                   (unsigned)parsed, field, (unsigned)kMaxSteps);
           return false;
         }
-        const char* key_name =
-            step["key"].is<const char*>() ? step["key"].as<const char*>() : nullptr;
-        KeyStep parsed_step = {};
-        if (key_name == nullptr || key_name[0] == '\0') {
-          snprintf(note, kNoteLen, "parse error: profiles[%u].%s[%u]: missing \"key\"",
-                   (unsigned)parsed, action.field, (unsigned)step_count);
-          return false;
-        }
-        if (key_name[1] == '\0' && static_cast<uint8_t>(key_name[0]) >= 0x20 &&
-            static_cast<uint8_t>(key_name[0]) < 0x7F) {
-          parsed_step.key = static_cast<uint8_t>(key_name[0]);  // printable: sent as typed
-        } else if (!lookup_key_name(key_name, &parsed_step.key)) {
-          snprintf(note, kNoteLen, "parse error: profiles[%u].%s[%u]: unknown key \"%s\"",
-                   (unsigned)parsed, action.field, (unsigned)step_count, key_name);
-          return false;
-        }
-        const JsonArray mods = step["mods"].as<JsonArray>();
-        if (!mods.isNull()) {
-          for (const JsonVariant mod_value : mods) {
-            const char* mod_name =
-                mod_value.is<const char*>() ? mod_value.as<const char*>() : nullptr;
-            Mod mod = kModCtrl;
-            if (mod_name == nullptr || !lookup_mod_name(mod_name, &mod)) {
-              snprintf(note, kNoteLen, "parse error: profiles[%u].%s[%u]: unknown modifier \"%s\"",
-                       (unsigned)parsed, action.field, (unsigned)step_count,
-                       mod_name != nullptr ? mod_name : "");
-              return false;
-            }
-            parsed_step.mods |= static_cast<uint8_t>(mod);
+        uint8_t step_count = 0;
+        for (const JsonVariant step_value : step_list) {
+          const JsonObject step = step_value.as<JsonObject>();
+          if (step.isNull()) {
+            snprintf(note, kNoteLen, "parse error: profiles[%u].%s[%u] is not an object",
+                     (unsigned)parsed, field, (unsigned)step_count);
+            return false;
           }
+          const char* key_name =
+              step["key"].is<const char*>() ? step["key"].as<const char*>() : nullptr;
+          KeyStep parsed_step = {};
+          if (key_name == nullptr || key_name[0] == '\0') {
+            snprintf(note, kNoteLen, "parse error: profiles[%u].%s[%u]: missing \"key\"",
+                     (unsigned)parsed, field, (unsigned)step_count);
+            return false;
+          }
+          if (key_name[1] == '\0' && static_cast<uint8_t>(key_name[0]) >= 0x20 &&
+              static_cast<uint8_t>(key_name[0]) < 0x7F) {
+            parsed_step.key = static_cast<uint8_t>(key_name[0]);  // printable: sent as typed
+          } else if (!lookup_key_name(key_name, &parsed_step.key)) {
+            snprintf(note, kNoteLen, "parse error: profiles[%u].%s[%u]: unknown key \"%s\"",
+                     (unsigned)parsed, field, (unsigned)step_count, key_name);
+            return false;
+          }
+          const JsonArray mods = step["mods"].as<JsonArray>();
+          if (!mods.isNull()) {
+            for (const JsonVariant mod_value : mods) {
+              const char* mod_name =
+                  mod_value.is<const char*>() ? mod_value.as<const char*>() : nullptr;
+              Mod mod = kModCtrl;
+              if (mod_name == nullptr || !lookup_mod_name(mod_name, &mod)) {
+                snprintf(note, kNoteLen,
+                         "parse error: profiles[%u].%s[%u]: unknown modifier \"%s\"",
+                         (unsigned)parsed, field, (unsigned)step_count,
+                         mod_name != nullptr ? mod_name : "");
+                return false;
+              }
+              parsed_step.mods |= static_cast<uint8_t>(mod);
+            }
+          }
+          button.actions->steps[static_cast<uint8_t>(gesture.gesture)][step_count] = parsed_step;
+          ++step_count;
         }
-        action.steps[step_count] = parsed_step;
-        ++step_count;
+        button.actions->count[static_cast<uint8_t>(gesture.gesture)] = step_count;
+        configured_steps += step_count;
       }
-      *action.count = step_count;
     }
 
     // Display labels: explicit "labels" win, otherwise derived from steps.
+    // The keys keep their historical "tap"/"hold"/"side" names: they label
+    // the front-short, front-long and side-short rows.
     const JsonObject labels = profile["labels"].as<JsonObject>();
     struct LabelFields {
       const char* field;
@@ -312,9 +460,12 @@ bool parse_config(const char* json, char* note) {
       uint8_t count;
     };
     const LabelFields label_actions[] = {
-        {"tap", out.label_tap, out.tap, out.tap_count},
-        {"hold", out.label_hold, out.hold, out.hold_count},
-        {"side", out.label_side, out.side, out.side_count},
+        {"tap", out.label_tap, out.front.steps[static_cast<uint8_t>(Gesture::kShort)],
+         out.front.count[static_cast<uint8_t>(Gesture::kShort)]},
+        {"hold", out.label_hold, out.front.steps[static_cast<uint8_t>(Gesture::kLong)],
+         out.front.count[static_cast<uint8_t>(Gesture::kLong)]},
+        {"side", out.label_side, out.side.steps[static_cast<uint8_t>(Gesture::kShort)],
+         out.side.count[static_cast<uint8_t>(Gesture::kShort)]},
     };
     for (const LabelFields& action : label_actions) {
       const char* label =
@@ -329,32 +480,18 @@ bool parse_config(const char* json, char* note) {
     ++parsed;
   }
 
-  // Active profile: by name or 0-based index, defaulting to the first one.
-  size_t active_index = 0;
-  if (root["active"].is<const char*>()) {
-    const char* wanted = root["active"].as<const char*>();
-    bool found = false;
-    for (size_t i = 0; i < parsed; ++i) {
-      if (strcmp(g_profiles[i].name, wanted) == 0) {
-        active_index = i;
-        found = true;
-        break;
-      }
-    }
-    if (!found) {
-      snprintf(note, kNoteLen, "active \"%s\" not found, using the first profile", wanted);
-    }
-  } else if (root["active"].is<int>()) {
-    const int wanted = root["active"].as<int>();
-    if (wanted >= 0 && static_cast<size_t>(wanted) < parsed) {
-      active_index = static_cast<size_t>(wanted);
-    } else {
-      snprintf(note, kNoteLen, "active index %d out of range, using the first profile", wanted);
-    }
+  // A file that configures no action anywhere parsed fine but leaves every
+  // key dead - the signature of a pre-schema-1 settings file (its flat
+  // "tap"/"hold" fields are now unknown and ignored). Say so instead of
+  // failing silently.
+  if (configured_steps == 0) {
+    snprintf(note, kNoteLen, "no actions configured");
   }
 
+  g_power = power;
+  g_beep = beep;
+  g_screen = screen;
   g_profile_count = parsed;
-  g_active_index = active_index;
   return true;
 }
 
@@ -434,7 +571,6 @@ void install_no_settings_profile() {
   snprintf(g_profiles[0].label_hold, kMaxLabelLen + 1, "-");
   snprintf(g_profiles[0].label_side, kMaxLabelLen + 1, "-");
   g_profile_count = 1;
-  g_active_index = 0;
 }
 
 }  // namespace
@@ -469,6 +605,9 @@ void init() {
     // No usable settings: the buttons stay silent until a settings image is
     // flashed. The firmware never writes the filesystem (the flashers own
     // its contents), so the offending file, if any, is left in place.
+    // power()/beep()/screen() keep the built-in defaults they were
+    // initialized with: a settings-less stick still blanks, sleeps and
+    // beeps on its own.
     install_no_settings_profile();
     if (fs_mounted) {
       dump_fs_root();  // debug aid: show what the firmware can actually see
@@ -477,12 +616,12 @@ void init() {
 
   char line[192];
   if (from_file) {
-    if (note[0] != '\0') {  // parsed, with an "active"-selection warning
+    if (note[0] != '\0') {  // parsed, with a warning (e.g. "no actions configured")
       snprintf(line, sizeof(line), "[cfg] file (%s): %u profile(s), active \"%s\"", note,
-               (unsigned)g_profile_count, g_profiles[g_active_index].name);
+               (unsigned)g_profile_count, g_profiles[0].name);
     } else {
       snprintf(line, sizeof(line), "[cfg] file: %u profile(s), active \"%s\"",
-               (unsigned)g_profile_count, g_profiles[g_active_index].name);
+               (unsigned)g_profile_count, g_profiles[0].name);
     }
   } else {
     snprintf(line, sizeof(line), "[cfg] no settings (%s) - all keys disabled", note);
@@ -490,8 +629,20 @@ void init() {
   Serial.println(line);
 }
 
-const Profile& active() {
-  return g_profiles[g_active_index];
+const Profile& profile() {
+  return g_profiles[0];
 }
 
-}  // namespace keyprofiles
+const PowerSettings& power() {
+  return g_power;
+}
+
+const BeepSettings& beep() {
+  return g_beep;
+}
+
+const ScreenSettings& screen() {
+  return g_screen;
+}
+
+}  // namespace settings

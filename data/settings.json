@@ -1,18 +1,39 @@
 {
   "schema": 1,
-  "active": "crush-herdr",
+  "power": {
+    "screen_off": 3,
+    "deepsleep": 15,
+    "poweroff": 60
+  },
+  "beep": {
+    "enabled": true,
+    "freq": 3200,
+    "duration": 60,
+    "volume": 128
+  },
+  "screen": {
+    "brightness": 16
+  }
+  ,
   "profiles": [
     {
       "name": "crush-herdr",
       "labels": { "tap": "a", "hold": "ESC", "side": "macro" },
-      "tap": [ { "key": "q" } ],
-      "hold": [ { "key": "esc" } ],
-      "side": [
-        { "mods": [ "ctrl" ], "key": "b" },
-        { "key": "g" },
-        { "key": "b" },
-        { "key": "enter" }
-      ]
+      "front": {
+        "short": [ { "key": "q" } ],
+        "long": [ { "key": "esc" } ],
+        "double": []
+      },
+      "side": {
+        "short": [
+          { "mods": [ "ctrl" ], "key": "b" },
+          { "key": "g" },
+          { "key": "b" },
+          { "key": "enter" }
+        ],
+        "long": [],
+        "double": []
+      }
     }
   ]
 }
