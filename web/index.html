@@ -348,7 +348,7 @@
       <section class="card">
         <h2>2 &middot; Flash the device</h2>
         <ol>
-          <li>Open this page in Chrome, Edge or Opera on a desktop computer (Firefox&nbsp;129+ also works). Web Serial is not available on iOS.</li>
+          <li>Open this page in Firefox, Chrome, Edge or Opera on a desktop computer. Web Serial is not available on iOS.</li>
           <li>Plug the stick into USB.</li>
           <li>Click <strong>Connect device</strong> and select its serial port &mdash; for the selected model usually <em id="port-note">&mdash;</em>.</li>
           <li>Choose <em>Install</em>. When asked about erasing, pick <strong>Erase</strong> for a clean install, or skip it to keep the stick's Bluetooth pairing.</li>
@@ -359,7 +359,7 @@
             <button slot="activate" disabled>Select a model first</button>
             <span slot="unsupported">
               Your browser does not support Web Serial.<br>
-              Use Chrome, Edge or Opera on a desktop computer.
+              Use a recent version of Firefox, Chrome, Edge or Opera on a desktop computer.
             </span>
             <span slot="not-allowed">
               This page must be served over <strong>https</strong> or localhost
@@ -373,8 +373,7 @@
         <h2>After flashing</h2>
         <ul>
           <li>The stick reboots by itself and advertises as the Bluetooth keyboard <strong>&ldquo;M5Stick-Yes-XXXX&rdquo;</strong> (unique per stick) &mdash; pair it from your computer or phone.</li>
-          <li>Big front button accepts with <kbd>enter</kbd> (claude-herdr profile) or <kbd>q</kbd>, which lands as <kbd>a</kbd> on an AZERTY host (crush-herdr profile), hold it 500&nbsp;ms or more to deny with <kbd>esc</kbd>; the small side button jumps to the agent asking for confirmation, and a triple press on it switches profiles.</li>
-          <li>After about 5&nbsp;s of stillness the screen blanks (the stick stays connected and wakes instantly when moved or pressed); after about 15&nbsp;s it deep-sleeps and only motion wakes it; after about 60&nbsp;s it powers fully off - only the power button or plugging USB revive it.</li>
+          <li>Short press on the big front button accepts, long press denies, and a tap on the small side button goes to the next agent asking for a confirmation.</li>
         </ul>
       </section>
     </div>
@@ -720,7 +719,7 @@ placeholder='{"schema": 1, "profiles": [...]}'></textarea>
     settingsWrite.addEventListener("click", writeSettings);
 
     if (!serialAvailable) {
-      setStatus("err", "This browser does not support Web Serial - use desktop Chrome, Edge or Opera.");
+      setStatus("err", "This browser does not support Web Serial - use a recent version of Firefox, Chrome, Edge or Opera.");
     } else if (!window.isSecureContext) {
       setStatus("err", "This page must be served over https or localhost for Web Serial to be available.");
     }
