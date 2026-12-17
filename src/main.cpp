@@ -64,12 +64,21 @@ constexpr uint16_t kColorYellow = 0xFFE0; // mid battery
 constexpr uint16_t kColorRed = 0xF800;    // low battery
 
 // Status screen rows (135x240 portrait, fixed setCursor layout on both
-// boards). Each dynamic row clears a band a few pixels taller than its
-// content so redraws never leave stale pixels.
+// boards). Top to bottom: title, firmware version, battery gauge, separator,
+// BLE status row, MAC, separator, then the profile block (name at size 2 as
+// its headline, hint rows below). Each dynamic row clears a band a few
+// pixels taller than its content so redraws never leave stale pixels, and
+// every band stops short of the separators around it.
 constexpr int kVersionRowY = 35;
-constexpr int kSeparatorY = 54;
-constexpr int kBatteryRowY = 62;
-constexpr int kConnectRowY = 102;
+constexpr int kBatteryRowY = 52;
+constexpr int kTopSeparatorY = 80;
+constexpr int kConnectRowY = 88;
+constexpr int kMacRowY = 118;
+constexpr int kBottomSeparatorY = 132;
+constexpr int kProfileNameY = 140;  // size-2 text: 16 px tall
+constexpr int kHintTapRowY = 174;
+constexpr int kHintHoldRowY = 194;
+constexpr int kHintSideRowY = 214;
 
 // Gesture timing stays in firmware (settings.json maps gestures to keys,
 // not to timings): the hold threshold and the multi-press window.
@@ -186,25 +195,26 @@ void draw_hint_row(const char* prefix, const char* label, int y) {
   M5.Lcd.println(row);
 }
 
-// Active key profile (from /littlefs/settings.json): name on one centered
-// size-1 line, then the three hint rows from its labels. Drawn once by
-// draw_ui() and redrawn in place on every profile switch - the band clear
-// first, so a shorter name or label leaves no stale pixels.
+// Active key profile (from /littlefs/settings.json): the name as the
+// block's headline on one centered size-2 line (the 135 px panel fits 11
+// size-2 characters, so the name truncates to that budget), then the three
+// hint rows from its labels. Drawn once by draw_ui() and redrawn in place
+// on every profile switch - the band clear starts below the second
+// separator, so a shorter name or label leaves no stale pixels.
 void draw_profile_rows() {
   const settings::Profile& profile = settings::profile();
-  char profile_name[24];
-  snprintf(profile_name, sizeof(profile_name), "%.22s", profile.name);
-  M5.Lcd.fillRect(0, 158, M5.Lcd.width(), M5.Lcd.height() - 158, kColorBlack);
-  M5.Lcd.setTextSize(1);
-  M5.Lcd.setTextColor(kColorGray, kColorBlack);
-  M5.Lcd.setCursor((M5.Lcd.width() - M5.Lcd.textWidth(profile_name)) / 2, 162);
-  M5.Lcd.println(profile_name);
-
+  char profile_name[12];
+  snprintf(profile_name, sizeof(profile_name), "%.11s", profile.name);
+  M5.Lcd.fillRect(0, kBottomSeparatorY + 2, M5.Lcd.width(),
+                  M5.Lcd.height() - (kBottomSeparatorY + 2), kColorBlack);
   M5.Lcd.setTextSize(2);
   M5.Lcd.setTextColor(kColorWhite, kColorBlack);
-  draw_hint_row("Big: ", profile.label_tap, 178);
-  draw_hint_row("Hold: ", profile.label_hold, 196);
-  draw_hint_row("Side: ", profile.label_side, 214);
+  M5.Lcd.setCursor((M5.Lcd.width() - M5.Lcd.textWidth(profile_name)) / 2, kProfileNameY);
+  M5.Lcd.println(profile_name);
+
+  draw_hint_row("Big: ", profile.label_tap, kHintTapRowY);
+  draw_hint_row("Hold: ", profile.label_hold, kHintHoldRowY);
+  draw_hint_row("Side: ", profile.label_side, kHintSideRowY);
 }
 
 void draw_ui() {
@@ -223,8 +233,6 @@ void draw_ui() {
   M5.Lcd.setCursor((M5.Lcd.width() - M5.Lcd.textWidth(version)) / 2, kVersionRowY);
   M5.Lcd.println(version);
 
-  M5.Lcd.drawFastHLine(10, kSeparatorY, M5.Lcd.width() - 20, kColorDim);
-
   // BLE MAC on one centered size-1 line: 6 px/char fits the 17-char address
   // on the 135 px panel, where size-2 text (12 px/char) would not.
   uint8_t bt_mac[6];
@@ -234,11 +242,18 @@ void draw_ui() {
            bt_mac[2], bt_mac[3], bt_mac[4], bt_mac[5]);
   M5.Lcd.setTextSize(1);
   M5.Lcd.setTextColor(kColorGray, kColorBlack);
-  M5.Lcd.setCursor((M5.Lcd.width() - M5.Lcd.textWidth(mac_str)) / 2, 150);
+  M5.Lcd.setCursor((M5.Lcd.width() - M5.Lcd.textWidth(mac_str)) / 2, kMacRowY);
   M5.Lcd.println(mac_str);
 
-  // Active key profile (from /littlefs/settings.json): name on one centered
-  // size-1 line, then the three hint rows from its labels.
+  // The two separators frame the connection block (battery above it, the
+  // profile block below). Both are static: the battery and connection band
+  // clears stop short of them, and draw_profile_rows() starts its clear
+  // below the lower one.
+  M5.Lcd.drawFastHLine(10, kTopSeparatorY, M5.Lcd.width() - 20, kColorDim);
+  M5.Lcd.drawFastHLine(10, kBottomSeparatorY, M5.Lcd.width() - 20, kColorDim);
+
+  // Active key profile (from /littlefs/settings.json): the name as the
+  // block's headline, then the three hint rows from its labels.
   draw_profile_rows();
 }
 

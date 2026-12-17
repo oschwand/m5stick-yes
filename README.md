@@ -29,8 +29,9 @@ driven the same way. The exact keys are listed under Key profiles.
 - Bluetooth keyboard, name `M5Stick-Yes-XXXX`. `XXXX` is derived from the BLE
   MAC, so each stick has a unique name. Several sticks can be paired to the
   same host at the same time.
-- LCD shows the title, battery percent, BLE connection status, the active
-  profile's name, and its key hints.
+- LCD shows the title, firmware version, battery percent, BLE connection
+  status and MAC, then the active profile's name in large text with its key
+  hints below.
 - Battery percent comes from M5Unified's `getBatteryLevel` estimate on both
   boards (over the AXP192 on the C Plus, over the M5PM1 on the StickS3) and
   is reported to the host over BLE.
@@ -164,7 +165,9 @@ the 350 ms window, exactly like any configured double action.
 - `profiles`: the active profile is the one the buttons run — the stick
   remembers the chosen index in NVS (a triple press on the side button
   advances it; a fresh flash starts at the first). Up to 16 profiles, 16
-  steps per action and 4096 bytes per file.
+  steps per action and 4096 bytes per file. A profile's `name` appears on
+  the screen's size-2 headline, which fits 11 characters (longer names
+  truncate there).
 - `front` and `side`: the big and the side button, each with `short`,
   `long` and `double` gesture sequences. Each step has a `key` and
   optional `mods`. A missing or empty sequence disables the gesture.
