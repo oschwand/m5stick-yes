@@ -13,9 +13,27 @@
   },
   "screen": {
     "brightness": 16
-  }
-  ,
+  },
   "profiles": [
+    {
+      "name": "claude-herdr",
+      "labels": { "tap": "a", "hold": "ESC", "side": "macro" },
+      "front": {
+        "short": [ { "key": "enter" } ],
+        "long": [ { "key": "esc" } ],
+        "double": []
+      },
+      "side": {
+        "short": [
+          { "mods": [ "ctrl" ], "key": "b" },
+          { "key": "g" },
+          { "key": "b" },
+          { "key": "enter" }
+        ],
+        "long": [],
+        "double": []
+      }
+    },
     {
       "name": "crush-herdr",
       "labels": { "tap": "a", "hold": "ESC", "side": "macro" },
