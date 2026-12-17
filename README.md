@@ -36,7 +36,7 @@ driven the same way. The exact keys are listed under Key profiles.
   boards (over the AXP192 on the C Plus, over the M5PM1 on the StickS3) and
   is reported to the host over BLE.
 - Idle power-down is staged, with the timings in `settings.json` (shipped
-  default: screen blank after 3 s of stillness - wake is instant, on motion,
+  default: screen blank after 5 s of stillness - wake is instant, on motion,
   a key press or a connection change; deep sleep after 15 s - moving the
   device wakes it, a wake is a full reboot, BLE re-advertises and bonded
   hosts reconnect within 1 to 3 s, and a button press does not wake a
@@ -73,7 +73,7 @@ and beeps on its own.
 
 | Input | Fires | Default profile |
 |---|---|---|
-| Big button, short press (released under 500 ms) | on release | `q` (lands as `a` on an AZERTY host) |
+| Big button, short press (released under 500 ms) | on release | `enter` (claude-herdr) or `q`, which lands as `a` on an AZERTY host (crush-herdr) |
 | Big button, long press (held 500 ms or more) | on release | `esc` |
 | Big button, double press | on the second release | disabled (empty) |
 | Side button, short press | on release | `ctrl+b`, `g`, `b`, `enter` (Herdr: go to the agent asking for user confirmation) |
@@ -115,7 +115,7 @@ the 350 ms window, exactly like any configured double action.
 {
   "schema": 1,
   "power": {
-    "screen_off": 3,
+    "screenoff": 5,
     "deepsleep": 15,
     "poweroff": 60
   },
@@ -131,7 +131,7 @@ the 350 ms window, exactly like any configured double action.
   "profiles": [
     {
       "name": "crush-herdr",
-      "labels": { "tap": "a", "hold": "ESC", "side": "macro" },
+      "labels": { "short": "Accept", "long": "Deny", "side": "Next" },
       "front": {
         "short": [ { "key": "q" } ],
         "long": [ { "key": "esc" } ],
@@ -153,7 +153,7 @@ the 350 ms window, exactly like any configured double action.
 ```
 
 - `schema`: optional; must be `1` if present.
-- `power`: the idle ladder, in seconds of stillness. `screen_off` blanks
+- `power`: the idle ladder, in seconds of stillness. `screenoff` blanks
   the screen (the device stays awake and connected), `deepsleep` enters
   motion-wakeable deep sleep, `poweroff` powers the stick off fully (only
   the power button or plugging USB revive it). `0` disables a stage;
@@ -177,8 +177,8 @@ the 350 ms window, exactly like any configured double action.
   `left`, `right`, `f1` to `f24`.
 - Mods: `ctrl`, `shift`, `alt`, `gui`, `altgr`, `rctrl`, `rshift`, `rgui`.
 - `labels`: optional strings for the screen rows (up to 11 characters).
-  The keys keep their historical names - `tap`, `hold` and `side`,
-  labeling the big-button short, big-button long and side-button rows.
+  The keys mirror the gestures they label - `short`, `long` and `side`,
+  for the big-button short, big-button long and side-button short rows.
   They default to the transmitted key (`Ctrl+B`) or `macro` for sequences.
 - Strict validation: an unknown key or modifier name, a step without a
   `key`, or a mistyped or out-of-range device setting rejects the whole
@@ -195,7 +195,7 @@ The firmware does no layout translation. HID keyboards transmit QWERTY
 physical key codes and the host applies its own layout on top, so a profile
 names the physical key for the glyph it wants: `"q"` lands as `a` on an
 AZERTY host and `a` on a QWERTY host. The choice belongs to whoever writes
-the file. The shipped default (`data/settings.json`) targets AZERTY hosts;
+the file. The shipped crush-herdr profile targets AZERTY hosts;
 for QWERTY hosts change its `front.short` key to `"a"`. Control keys (`esc`,
 `enter`, the modifiers) are layout independent.
 

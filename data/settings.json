@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "power": {
-    "screen_off": 3,
+    "screenoff": 5,
     "deepsleep": 15,
     "poweroff": 60
   },
@@ -17,7 +17,7 @@
   "profiles": [
     {
       "name": "claude-herdr",
-      "labels": { "tap": "a", "hold": "ESC", "side": "macro" },
+      "labels": { "short": "ENTER", "long": "ESC", "side": "Next" },
       "front": {
         "short": [ { "key": "enter" } ],
         "long": [ { "key": "esc" } ],
@@ -36,7 +36,7 @@
     },
     {
       "name": "crush-herdr",
-      "labels": { "tap": "a", "hold": "ESC", "side": "macro" },
+      "labels": { "short": "Accept", "long": "Deny", "side": "Next" },
       "front": {
         "short": [ { "key": "q" } ],
         "long": [ { "key": "esc" } ],

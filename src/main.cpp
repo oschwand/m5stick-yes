@@ -66,9 +66,9 @@ constexpr uint16_t kColorRed = 0xF800;    // low battery
 // Status screen rows (135x240 portrait, fixed setCursor layout on both
 // boards). Top to bottom: title, firmware version, battery gauge, separator,
 // BLE status row, MAC, separator, then the profile block (name at size 2 as
-// its headline, hint rows below). Each dynamic row clears a band a few
-// pixels taller than its content so redraws never leave stale pixels, and
-// every band stops short of the separators around it.
+// its headline, left-aligned hint rows below). Each dynamic row clears a band
+// a few pixels taller than its content so redraws never leave stale pixels,
+// and every band stops short of the separators around it.
 constexpr int kVersionRowY = 35;
 constexpr int kBatteryRowY = 52;
 constexpr int kTopSeparatorY = 80;
@@ -79,6 +79,9 @@ constexpr int kProfileNameY = 140;  // size-2 text: 16 px tall
 constexpr int kHintTapRowY = 174;
 constexpr int kHintHoldRowY = 194;
 constexpr int kHintSideRowY = 214;
+// Left inset of the hint rows: small enough that an 11-character size-2 row
+// (132 px) still fits on the 135 px panel.
+constexpr int kHintInsetX = 3;
 
 // Gesture timing stays in firmware (settings.json maps gestures to keys,
 // not to timings): the hold threshold and the multi-press window.
@@ -182,16 +185,17 @@ void push_battery_level() {
   }
 }
 
-// One centered size-2 key-hint row ("Big: a" and friends) from a profile
-// label. The 135 px panel fits 11 size-2 characters, so a prefix plus an
-// 11-character label is truncated to that budget.
+// One left-aligned size-2 key-hint row ("Big: a" and friends) from a profile
+// label. The rows share a fixed left inset so their prefixes line up; the
+// 135 px panel fits 11 size-2 characters, so a prefix plus an 11-character
+// label is truncated to that budget.
 void draw_hint_row(const char* prefix, const char* label, int y) {
   char row[16];
   snprintf(row, sizeof(row), "%s%.11s", prefix, label);
   if (strlen(row) > 11) {
     row[11] = '\0';
   }
-  M5.Lcd.setCursor((M5.Lcd.width() - M5.Lcd.textWidth(row)) / 2, y);
+  M5.Lcd.setCursor(kHintInsetX, y);
   M5.Lcd.println(row);
 }
 
@@ -212,8 +216,8 @@ void draw_profile_rows() {
   M5.Lcd.setCursor((M5.Lcd.width() - M5.Lcd.textWidth(profile_name)) / 2, kProfileNameY);
   M5.Lcd.println(profile_name);
 
-  draw_hint_row("Big: ", profile.label_tap, kHintTapRowY);
-  draw_hint_row("Hold: ", profile.label_hold, kHintHoldRowY);
+  draw_hint_row("Big: ", profile.label_short, kHintTapRowY);
+  draw_hint_row("Hold: ", profile.label_long, kHintHoldRowY);
   draw_hint_row("Side: ", profile.label_side, kHintSideRowY);
 }
 
@@ -800,7 +804,7 @@ void loop() {
   // Idle power ladder, in milliseconds (0 disables a stage; seconds x 1000
   // fits uint32 for any uint16 second count).
   const settings::PowerSettings& power_cfg = settings::power();
-  const uint32_t screen_off_ms = static_cast<uint32_t>(power_cfg.screen_off_s) * 1000;
+  const uint32_t screen_off_ms = static_cast<uint32_t>(power_cfg.screenoff_s) * 1000;
   const uint32_t deepsleep_ms = static_cast<uint32_t>(power_cfg.deepsleep_s) * 1000;
   const uint32_t poweroff_ms = static_cast<uint32_t>(power_cfg.poweroff_s) * 1000;
 

@@ -264,8 +264,8 @@ bool parse_device_sections(const JsonObject& root, PowerSettings* power_out,
 
   const JsonObject power = root["power"].as<JsonObject>();
   if (!power.isNull()) {
-    if (!parse_int_field(power, "screen_off", "power.screen_off", 0xFFFF,
-                         &power_out->screen_off_s, note)) {
+    if (!parse_int_field(power, "screenoff", "power.screenoff", 0xFFFF,
+                         &power_out->screenoff_s, note)) {
       return false;
     }
     if (!parse_int_field(power, "deepsleep", "power.deepsleep", 0xFFFF,
@@ -460,8 +460,8 @@ bool parse_config(const char* json, char* note) {
     }
 
     // Display labels: explicit "labels" win, otherwise derived from steps.
-    // The keys keep their historical "tap"/"hold"/"side" names: they label
-    // the front-short, front-long and side-short rows.
+    // The keys mirror the rows they label: the front button's "short" and
+    // "long" gestures, and the side button's short press.
     const JsonObject labels = profile["labels"].as<JsonObject>();
     struct LabelFields {
       const char* field;
@@ -470,9 +470,9 @@ bool parse_config(const char* json, char* note) {
       uint8_t count;
     };
     const LabelFields label_actions[] = {
-        {"tap", out.label_tap, out.front.steps[static_cast<uint8_t>(Gesture::kShort)],
+        {"short", out.label_short, out.front.steps[static_cast<uint8_t>(Gesture::kShort)],
          out.front.count[static_cast<uint8_t>(Gesture::kShort)]},
-        {"hold", out.label_hold, out.front.steps[static_cast<uint8_t>(Gesture::kLong)],
+        {"long", out.label_long, out.front.steps[static_cast<uint8_t>(Gesture::kLong)],
          out.front.count[static_cast<uint8_t>(Gesture::kLong)]},
         {"side", out.label_side, out.side.steps[static_cast<uint8_t>(Gesture::kShort)],
          out.side.count[static_cast<uint8_t>(Gesture::kShort)]},
@@ -577,8 +577,8 @@ void dump_fs_root() {
 void install_no_settings_profile() {
   memset(&g_profiles[0], 0, sizeof(g_profiles[0]));
   snprintf(g_profiles[0].name, sizeof(g_profiles[0].name), "no settings");
-  snprintf(g_profiles[0].label_tap, kMaxLabelLen + 1, "-");
-  snprintf(g_profiles[0].label_hold, kMaxLabelLen + 1, "-");
+  snprintf(g_profiles[0].label_short, kMaxLabelLen + 1, "-");
+  snprintf(g_profiles[0].label_long, kMaxLabelLen + 1, "-");
   snprintf(g_profiles[0].label_side, kMaxLabelLen + 1, "-");
   g_profile_count = 1;
 }

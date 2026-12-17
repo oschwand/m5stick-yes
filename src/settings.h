@@ -73,12 +73,12 @@ struct ButtonActions {
 };
 
 // One profile: the two buttons' gesture sequences plus the strings for the
-// hint rows. The file's "labels" keeps its "tap"/"hold"/"side" keys: they
+// hint rows. The file's "labels" names them "short"/"long"/"side": they
 // label the front-short, front-long and side-short rows.
 struct Profile {
   char name[kMaxNameLen];
-  char label_tap[kMaxLabelLen + 1];
-  char label_hold[kMaxLabelLen + 1];
+  char label_short[kMaxLabelLen + 1];
+  char label_long[kMaxLabelLen + 1];
   char label_side[kMaxLabelLen + 1];
   ButtonActions front;  // the big button
   ButtonActions side;   // the small side button
@@ -88,7 +88,7 @@ struct Profile {
 // built-in defaults reproduce the pre-settings firmware: blank after 10 s,
 // deep sleep after 60 s, no full power-off.
 struct PowerSettings {
-  uint16_t screen_off_s;  // screen blanks, device stays awake and connected
+  uint16_t screenoff_s;  // screen blanks, device stays awake and connected
   uint16_t deepsleep_s;   // motion-wakeable deep sleep / PMU sleep
   uint16_t poweroff_s;    // full power-off; only the power button or USB revive
 };
