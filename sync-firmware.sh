@@ -35,6 +35,10 @@ else
     PYTHON="python3"
 fi
 
+# The pre-build hook generates this header after PlatformIO checks the source
+# tree. Create it first so the following buildfs run does not auto-clean the
+# firmware artifacts when it notices a new source file.
+[ -f src/firmware_version.h ] || touch src/firmware_version.h
 pio run
 pio run -t buildfs  # LittleFS settings images from data/ (both targets)
 
