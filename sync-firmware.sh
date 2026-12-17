@@ -9,7 +9,9 @@
 # only the erase toggle wipes NVS. The data partition is a part like the
 # others: nothing is embedded in the firmware, so every flash installs the
 # default key-profile settings built from data/ - and a re-flash resets
-# any custom profiles on the stick back to that default.
+# any custom profiles on the stick back to that default. Custom profiles
+# are written without re-flashing by the flasher page's Configuration tab
+# (see the web-settings self-check below).
 #
 # Web Serial requires a secure context: serve web/ over https, or from
 # localhost for testing (e.g. `python3 -m http.server -d web 8000`).
@@ -50,6 +52,47 @@ MKLITTLEFS="$HOME/.platformio/packages/tool-mklittlefs/mklittlefs"
 "$MKLITTLEFS" -l -s $((0x180000)) "$BUILD_S3/littlefs.bin" | grep -q settings.json || {
     echo "StickS3 littlefs image has no settings.json"; exit 1; }
 
+# The flasher page's Configuration tab builds its LittleFS image in the
+# browser with the vendored partitions-tool-esp module and writes it with
+# esptool-js. This self-check runs the exact same vendored module under
+# node and asserts the format the firmware mounts (disk version 2.1, the
+# native format of the littlefs v2.9.0 inside esp_littlefs 1.14.1 - the
+# bundled mklittlefs 1.203 images are the older 2.0 form, accepted
+# backward-compatibly; the local mklittlefs cannot read 2.1 and must not
+# be used for this check). When littlefs-python is importable, the images
+# are additionally read back through the real littlefs C library - CI
+# installs it, local runs without it skip just that cross-check.
+cp data/settings.json web/settings.json
+if command -v node >/dev/null 2>&1; then
+    WEBCHECK="$(mktemp -d)"
+    node tools/web-settings-check.mjs data/settings.json "$WEBCHECK"
+    if "$PYTHON" -c "import littlefs" >/dev/null 2>&1; then
+        "$PYTHON" - "$WEBCHECK" <<'EOF'
+import sys
+from pathlib import Path
+
+from littlefs import LittleFS
+
+expected = Path("data/settings.json").read_bytes()
+for image_path in sorted(Path(sys.argv[1]).glob("littlefs-web-*.bin")):
+    image = image_path.read_bytes()
+    fs = LittleFS(block_size=4096, block_count=len(image) // 4096, mount=False)
+    fs.context.buffer = bytearray(image)
+    fs.mount()
+    with fs.open("/settings.json", "rb") as fh:
+        content = fh.read()
+    if content != expected:
+        sys.exit(f"littlefs-python disagrees with the web image {image_path.name}")
+    print(f"web-settings-check: littlefs-python verifies {image_path.name}")
+EOF
+    else
+        echo "web-settings-check: littlefs-python not installed, skipping the C-reference cross-check"
+    fi
+    rm -rf "$WEBCHECK"
+else
+    echo "node not found: skipping the web configuration self-check (CI runs it)"
+fi
+
 # ESP Web Tools writes each part as-is, with no header patching the way
 # CLI esptool does on upload, so the staged bootloaders must already carry
 # the boards' flash config in their image headers. The Arduino build bakes
@@ -86,10 +129,11 @@ cp "$BUILD_S3/firmware.bin" web/sticks3/firmware.bin
 cp "$BUILD_S3/littlefs.bin" web/sticks3/littlefs.bin
 
 # The manifests are generated here in full: nothing in web/ except
-# index.html is tracked, so the script is the single source of the flasher
-# layout. Each build carries one part per flash region (the settings image
-# last), the version stamped from git describe, improv disabled (no WiFi)
-# and an erase prompt for first installs.
+# index.html and the vendored partitions-tool-esp littlefs builder is
+# tracked, so the script is the single source of the flasher layout. Each
+# build carries one part per flash region (the settings image last), the
+# version stamped from git describe, improv disabled (no WiFi) and an
+# erase prompt for first installs.
 "$PYTHON" - "$VERSION" <<'EOF'
 import json
 import sys
@@ -138,4 +182,4 @@ for path, spec in manifests.items():
         f.write("\n")
 EOF
 
-echo "web parts and manifests updated (version $VERSION)"
+echo "web parts, settings and manifests updated (version $VERSION)"

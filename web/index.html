@@ -17,6 +17,7 @@
       --text: #e8eaed;
       --muted: #9aa0a8;
       --accent: #e8432f;
+      --ok: #6fce77;
     }
 
     * {
@@ -138,6 +139,36 @@
       margin-top: 0.15rem;
     }
 
+    .tabs {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 0.5rem;
+      margin-bottom: 1.25rem;
+    }
+
+    .tab {
+      border: 1px solid var(--border);
+      background: transparent;
+      color: var(--muted);
+      border-radius: 10px;
+      padding: 0.6rem 0.5rem;
+      font: inherit;
+      font-weight: 700;
+      cursor: pointer;
+      transition: border-color 0.15s, color 0.15s, background 0.15s;
+    }
+
+    .tab:hover {
+      border-color: var(--accent);
+      color: var(--text);
+    }
+
+    .tab[aria-selected="true"] {
+      border-color: var(--accent);
+      background: #2a2024;
+      color: var(--text);
+    }
+
     .install {
       text-align: center;
       margin-top: 1.5rem;
@@ -165,6 +196,99 @@
       margin-top: 0.75rem;
     }
 
+    .cfg-tools {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.6rem;
+      margin: 0.9rem 0 0.6rem;
+    }
+
+    .ghost-btn {
+      border: 1px solid var(--border);
+      background: transparent;
+      color: var(--text);
+      border-radius: 10px;
+      padding: 0.45rem 1rem;
+      font: inherit;
+      font-size: 0.9rem;
+      cursor: pointer;
+      transition: border-color 0.15s;
+    }
+
+    .ghost-btn:hover {
+      border-color: var(--accent);
+    }
+
+    #settings-text {
+      width: 100%;
+      min-height: 21rem;
+      resize: vertical;
+      background: var(--bg);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 0.75rem;
+      font: 0.85rem/1.5 ui-monospace, "Cascadia Code", Consolas, monospace;
+    }
+
+    #settings-text:focus {
+      outline: none;
+      border-color: var(--accent);
+    }
+
+    #settings-status {
+      margin: 0.6rem 0 0;
+      font-size: 0.9rem;
+      min-height: 1.4em;
+    }
+
+    #settings-status.ok {
+      color: var(--ok);
+    }
+
+    #settings-status.err {
+      color: var(--accent);
+    }
+
+    .cfg-write {
+      display: flex;
+      align-items: center;
+      gap: 1rem;
+      margin-top: 1.25rem;
+      flex-wrap: wrap;
+    }
+
+    #settings-write {
+      border: none;
+      border-radius: 10px;
+      padding: 0.8rem 2.2rem;
+      font: inherit;
+      font-size: 1.05rem;
+      font-weight: 700;
+      color: #fff;
+      background: var(--accent);
+      cursor: pointer;
+    }
+
+    #settings-write:disabled {
+      opacity: 0.45;
+      cursor: unset;
+    }
+
+    #settings-progress {
+      flex: 1;
+      min-width: 8rem;
+      height: 0.7rem;
+      accent-color: var(--accent);
+    }
+
+    code {
+      background: #2a2f37;
+      border-radius: 5px;
+      padding: 0.05rem 0.35rem;
+      font: 0.9em/1 ui-monospace, "Cascadia Code", Consolas, monospace;
+    }
+
     kbd {
       background: #2a2f37;
       border: 1px solid var(--border);
@@ -181,7 +305,8 @@
       margin-top: 2rem;
     }
 
-    footer a {
+    footer a,
+    .card a {
       color: var(--accent);
     }
   </style>
@@ -214,38 +339,82 @@
       </p>
     </section>
 
-    <section class="card">
-      <h2>2 &middot; Flash the device</h2>
-      <ol>
-        <li>Open this page in Chrome, Edge or Opera on a desktop computer (Firefox&nbsp;129+ also works). Web Serial is not available on iOS.</li>
-        <li>Plug the stick into USB.</li>
-        <li>Click <strong>Connect device</strong> and select its serial port &mdash; for the selected model usually <em id="port-note">&mdash;</em>.</li>
-        <li>Choose <em>Install</em>. When asked about erasing, pick <strong>Erase</strong> for a clean install, or skip it to keep the stick's Bluetooth pairing.</li>
-        <li>Keep the stick connected until flashing finishes and it reboots (~30&nbsp;s).</li>
-      </ol>
-      <div class="install">
-        <esp-web-install-button>
-          <button slot="activate" disabled>Select a model first</button>
-          <span slot="unsupported">
-            Your browser does not support Web Serial.<br>
-            Use Chrome, Edge or Opera on a desktop computer.
-          </span>
-          <span slot="not-allowed">
-            This page must be served over <strong>https</strong> or localhost
-            for Web Serial to be available.
-          </span>
-        </esp-web-install-button>
-      </div>
-    </section>
+    <nav class="tabs" aria-label="Flasher sections">
+      <button class="tab" id="tab-flash" role="tab" aria-selected="true" aria-controls="panel-flash" type="button">Flash firmware</button>
+      <button class="tab" id="tab-config" role="tab" aria-selected="false" aria-controls="panel-config" type="button">Configuration</button>
+    </nav>
 
-    <section class="card">
-      <h2>After flashing</h2>
-      <ul>
-        <li>The stick reboots by itself and advertises as the Bluetooth keyboard <strong>&ldquo;M5Stick-Yes-XXXX&rdquo;</strong> (unique per stick) &mdash; pair it from your computer or phone.</li>
-        <li>Big front button sends <kbd>a</kbd>, hold it 500&nbsp;ms or more to deny with <kbd>esc</kbd>; the small side button jumps to the agent asking for confirmation.</li>
-        <li>After about 10&nbsp;s of stillness the screen blanks (the stick stays connected and wakes instantly when moved or pressed); after about 60&nbsp;s it deep-sleeps and only motion wakes it.</li>
-      </ul>
-    </section>
+    <div id="panel-flash" role="tabpanel" aria-labelledby="tab-flash">
+      <section class="card">
+        <h2>2 &middot; Flash the device</h2>
+        <ol>
+          <li>Open this page in Chrome, Edge or Opera on a desktop computer (Firefox&nbsp;129+ also works). Web Serial is not available on iOS.</li>
+          <li>Plug the stick into USB.</li>
+          <li>Click <strong>Connect device</strong> and select its serial port &mdash; for the selected model usually <em id="port-note">&mdash;</em>.</li>
+          <li>Choose <em>Install</em>. When asked about erasing, pick <strong>Erase</strong> for a clean install, or skip it to keep the stick's Bluetooth pairing.</li>
+          <li>Keep the stick connected until flashing finishes and it reboots (~30&nbsp;s).</li>
+        </ol>
+        <div class="install">
+          <esp-web-install-button>
+            <button slot="activate" disabled>Select a model first</button>
+            <span slot="unsupported">
+              Your browser does not support Web Serial.<br>
+              Use Chrome, Edge or Opera on a desktop computer.
+            </span>
+            <span slot="not-allowed">
+              This page must be served over <strong>https</strong> or localhost
+              for Web Serial to be available.
+            </span>
+          </esp-web-install-button>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2>After flashing</h2>
+        <ul>
+          <li>The stick reboots by itself and advertises as the Bluetooth keyboard <strong>&ldquo;M5Stick-Yes-XXXX&rdquo;</strong> (unique per stick) &mdash; pair it from your computer or phone.</li>
+          <li>Big front button sends <kbd>a</kbd>, hold it 500&nbsp;ms or more to deny with <kbd>esc</kbd>; the small side button jumps to the agent asking for confirmation.</li>
+          <li>After about 10&nbsp;s of stillness the screen blanks (the stick stays connected and wakes instantly when moved or pressed); after about 60&nbsp;s it deep-sleeps and only motion wakes it.</li>
+        </ul>
+      </section>
+    </div>
+
+    <div id="panel-config" role="tabpanel" aria-labelledby="tab-config" hidden>
+      <section class="card">
+        <h2>2 &middot; Configure the device</h2>
+        <p>
+          The keys, the idle power ladder, the click beep and the screen
+          brightness all live in one <code>settings.json</code> on the stick's
+          data partition; the first profile in the file is the one the buttons
+          run. Edit it below (or load your own file), then write it: the
+          browser builds a LittleFS image and flashes exactly that partition.
+          The <a href="https://github.com/oschwand/m5stick-yes#file-format">full
+          file format</a> is documented in the README &mdash; remember a
+          printable key is the QWERTY physical position, so <code>"q"</code>
+          lands as <code>a</code> on an AZERTY host.
+        </p>
+        <div class="cfg-tools">
+          <label class="ghost-btn">
+            Load file&hellip;
+            <input type="file" id="settings-file" accept=".json,application/json" hidden>
+          </label>
+          <button class="ghost-btn" id="settings-default" type="button">Load default</button>
+        </div>
+        <textarea id="settings-text" spellcheck="false" aria-label="settings.json"
+placeholder='{"schema": 1, "profiles": [...]}'></textarea>
+        <p id="settings-status" class="muted" aria-live="polite">&mdash;</p>
+        <div class="cfg-write">
+          <button id="settings-write" type="button" disabled>Select a model first</button>
+          <progress id="settings-progress" max="100" value="0" hidden></progress>
+        </div>
+        <ul class="muted" style="font-size:0.9rem; margin-top:1rem">
+          <li>Only the data partition is written: the firmware and the Bluetooth pairing are left untouched (unlike the erase option of the flash tab).</li>
+          <li>The stick's actual chip is checked before anything is written, so picking the wrong model is safe.</li>
+          <li>The firmware must already be installed &mdash; flash it from the other tab first.</li>
+          <li>How the file parsed shows on the serial console as the <code>[cfg]</code> line; a re-flash from the other tab resets the settings to the default above.</li>
+        </ul>
+      </section>
+    </div>
 
     <footer>
       Source and documentation:
@@ -258,12 +427,24 @@
       cplus: {
         manifest: "./manifest-m5stick-c-plus.json",
         port: "CP210x / Silicon Labs",
+        chip: "ESP32",
+        dataOffset: 0x310000,
+        dataSize: 0xE0000,
       },
       sticks3: {
         manifest: "./manifest-sticks3.json",
         port: "USB JTAG/serial (native USB-C)",
+        chip: "ESP32-S3",
+        dataOffset: 0x670000,
+        dataSize: 0x180000,
       },
     };
+
+    const MAX_SETTINGS_BYTES = 4096;  // the firmware's kMaxConfigBytes
+    const DRAFT_KEY = "m5stick-yes-settings";
+    const TAB_KEY = "m5stick-yes-tab";
+
+    let selectedModel = null;
 
     const button = document.querySelector("esp-web-install-button");
     const activate = button.querySelector("button[slot=activate]");
@@ -280,10 +461,274 @@
       activate.disabled = false;
       activate.textContent = "Connect device";
       localStorage.setItem("m5stick-yes-model", value);
+      selectedModel = value;
+      updateWriteButton();
     }
 
     for (const radio of document.querySelectorAll("input[name=model]")) {
       radio.addEventListener("change", () => applyModel(radio.value));
+    }
+
+    // ── Tabs ───────────────────────────────────────────────────────────────
+    const tabs = {
+      flash: document.getElementById("tab-flash"),
+      config: document.getElementById("tab-config"),
+    };
+    const panels = {
+      flash: document.getElementById("panel-flash"),
+      config: document.getElementById("panel-config"),
+    };
+
+    function selectTab(name) {
+      for (const key of Object.keys(tabs)) {
+        tabs[key].setAttribute("aria-selected", key === name ? "true" : "false");
+        panels[key].hidden = key !== name;
+      }
+      localStorage.setItem(TAB_KEY, name);
+    }
+
+    tabs.flash.addEventListener("click", () => selectTab("flash"));
+    tabs.config.addEventListener("click", () => selectTab("config"));
+
+    // ── Configuration tab ──────────────────────────────────────────────────
+    const settingsText = document.getElementById("settings-text");
+    const settingsStatus = document.getElementById("settings-status");
+    const settingsWrite = document.getElementById("settings-write");
+    const settingsProgress = document.getElementById("settings-progress");
+    const settingsFile = document.getElementById("settings-file");
+    const settingsDefault = document.getElementById("settings-default");
+
+    const serialAvailable = "serial" in navigator;
+    let validation = { ok: false, message: "no settings yet" };
+    let writing = false;
+    let littlefsModule = null;
+    let esptoolModule = null;
+
+    function setStatus(kind, message) {
+      settingsStatus.className = kind;
+      settingsStatus.textContent = message;
+    }
+
+    function updateWriteButton() {
+      if (writing) return;
+      if (!serialAvailable) {
+        settingsWrite.disabled = true;
+        settingsWrite.textContent = "Web Serial unavailable";
+      } else if (!selectedModel) {
+        settingsWrite.disabled = true;
+        settingsWrite.textContent = "Select a model first";
+      } else if (!validation.ok) {
+        settingsWrite.disabled = true;
+        settingsWrite.textContent = "Fix the settings first";
+      } else {
+        settingsWrite.disabled = false;
+        settingsWrite.textContent = "Write settings to device";
+      }
+    }
+
+    // Pre-flight mirror of the firmware's checks (src/settings.cpp): the
+    // stick rejects the whole file on any of these, so catch them here. The
+    // firmware stays the authority - it also validates key/mod names and the
+    // device sections, and reports its verdict on the [cfg] serial line.
+    function validateSettings(text) {
+      if (!text.trim()) {
+        return { ok: false, message: "empty - nothing to write" };
+      }
+      let parsed;
+      try {
+        parsed = JSON.parse(text);
+      } catch (err) {
+        return { ok: false, message: err.message };
+      }
+      if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+        return { ok: false, message: 'parse error: root is not an object' };
+      }
+      if ("schema" in parsed && parsed.schema !== 1) {
+        return { ok: false, message: "parse error: unsupported schema (want 1)" };
+      }
+      if (!Array.isArray(parsed.profiles)) {
+        return { ok: false, message: 'parse error: missing "profiles" array' };
+      }
+      if (parsed.profiles.length === 0) {
+        return { ok: false, message: 'parse error: "profiles" is empty' };
+      }
+      if (parsed.profiles.length > 16) {
+        return { ok: false, message: "parse error: more than 16 profiles" };
+      }
+      const bytes = new TextEncoder().encode(text).length;
+      if (bytes > MAX_SETTINGS_BYTES) {
+        return { ok: false, message: `too large: ${bytes} bytes (the firmware rejects files over ${MAX_SETTINGS_BYTES})` };
+      }
+      return { ok: true, bytes };
+    }
+
+    let draftTimer = 0;
+    function refreshValidation() {
+      validation = validateSettings(settingsText.value);
+      if (validation.ok) {
+        setStatus("ok", `Valid \u00b7 ${validation.bytes} bytes`);
+      } else {
+        setStatus("err", validation.message);
+      }
+      updateWriteButton();
+      clearTimeout(draftTimer);
+      draftTimer = setTimeout(() => {
+        localStorage.setItem(DRAFT_KEY, settingsText.value);
+      }, 400);
+    }
+
+    settingsText.addEventListener("input", refreshValidation);
+
+    settingsFile.addEventListener("change", () => {
+      const file = settingsFile.files && settingsFile.files[0];
+      if (!file) return;
+      file.text().then((text) => {
+        settingsText.value = text;
+        refreshValidation();
+      });
+      settingsFile.value = "";
+    });
+
+    async function loadDefaultSettings() {
+      try {
+        const resp = await fetch("./settings.json");
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        settingsText.value = await resp.text();
+        refreshValidation();
+      } catch (err) {
+        setStatus("err", `Could not load the default settings (${err.message}). Run ./sync-firmware.sh and reload.`);
+      }
+    }
+
+    settingsDefault.addEventListener("click", loadDefaultSettings);
+
+    const savedDraft = localStorage.getItem(DRAFT_KEY);
+    if (savedDraft !== null) {
+      settingsText.value = savedDraft;
+      refreshValidation();
+    } else {
+      loadDefaultSettings();
+    }
+
+    // ── Writing the settings ──────────────────────────────────────────────
+    // esptool-js (the library ESP Web Tools itself uses) driven directly:
+    // ESP Web Tools' dialog always erases when unattended and would offer
+    // "Erase & Install" otherwise - both wipe firmware and pairing, which a
+    // settings-only write must never do. eraseAll: false limits the erase
+    // to the sectors of the one written part.
+    function showProgress(written, total) {
+      const percent = total > 0 ? Math.floor((written / total) * 100) : 0;
+      settingsProgress.hidden = false;
+      settingsProgress.value = percent;
+      settingsWrite.textContent = `Writing\u2026 ${percent}%`;
+    }
+
+    async function writeSettings() {
+      if (writing) return;
+      const model = MODELS[selectedModel];
+      if (!model || !validation.ok) return;
+
+      const content = new TextEncoder().encode(settingsText.value);
+      let image;
+      try {
+        if (!littlefsModule) {
+          littlefsModule = await import("./vendor/partitions-tool-esp/dist/littlefs/index.mjs");
+        }
+        image = littlefsModule.generate({
+          imageSize: model.dataSize,
+          blockSize: 4096,
+          readSize: 256,
+          progSize: 256,
+          source: {
+            kind: "dir",
+            name: "root",
+            children: [{ kind: "file", name: "settings.json", content }],
+          },
+        });
+      } catch (err) {
+        setStatus("err", `LittleFS image could not be built: ${err.message || err}`);
+        return;
+      }
+
+      writing = true;
+      settingsWrite.disabled = true;
+      let transport = null;
+      let loader = null;
+      let resetDone = false;
+      try {
+        if (!esptoolModule) {
+          esptoolModule = await import("https://unpkg.com/esptool-js@0.7.1/bundle.js");
+        }
+        const { ESPLoader, Transport } = esptoolModule;
+        setStatus("muted", "Pick the stick's serial port\u2026");
+        const port = await navigator.serial.requestPort();
+        transport = new Transport(port);
+        loader = new ESPLoader({
+          transport,
+          baudrate: 115200,
+          romBaudrate: 115200,
+          serialOptions: { bufferSize: 8192 },
+          terminal: { clean() {}, writeLine() {}, write() {} },
+          debugLogging: false,
+        });
+        setStatus("muted", "Connecting\u2026");
+        await loader.main();
+        if (loader.chip.CHIP_NAME !== model.chip) {
+          throw new Error(
+            `connected chip is ${loader.chip.CHIP_NAME}, expected ${model.chip} - nothing was written`
+          );
+        }
+        setStatus("muted", "Writing the data partition\u2026");
+        await loader.writeFlash({
+          fileArray: [{ data: image, address: model.dataOffset }],
+          flashSize: "keep",
+          flashMode: "keep",
+          flashFreq: "keep",
+          eraseAll: false,
+          compress: true,
+          reportProgress: (fileIndex, written, total) => showProgress(written, total),
+        });
+        setStatus("muted", "Resetting the stick\u2026");
+        await loader.after("hard_reset");
+        resetDone = true;
+        setStatus("ok", "Settings written - the stick rebooted with them. Its [cfg] serial line says how the file parsed.");
+      } catch (err) {
+        if (err && err.name === "NotFoundError") {
+          setStatus("muted", "No port selected.");
+        } else {
+          setStatus("err", `${(err && err.message) || err}`);
+        }
+      } finally {
+        // Reset the stick out of the bootloader even after a failure (as
+        // ESP Web Tools does on its error paths), then always drop the
+        // port: esptool-js leaves it open after a failed sync, and the next
+        // attempt would fail with "port is already open".
+        if (loader && !resetDone) {
+          try {
+            await loader.after("hard_reset");
+          } catch {}
+        }
+        try {
+          if (transport) await transport.disconnect();
+        } catch {}
+        writing = false;
+        settingsProgress.hidden = true;
+        updateWriteButton();
+      }
+    }
+
+    settingsWrite.addEventListener("click", writeSettings);
+
+    if (!serialAvailable) {
+      setStatus("err", "This browser does not support Web Serial - use desktop Chrome, Edge or Opera.");
+    } else if (!window.isSecureContext) {
+      setStatus("err", "This page must be served over https or localhost for Web Serial to be available.");
+    }
+
+    // ── Restore saved state ───────────────────────────────────────────────
+    const savedTab = localStorage.getItem(TAB_KEY);
+    if (savedTab === "flash" || savedTab === "config") {
+      selectTab(savedTab);
     }
 
     const saved = localStorage.getItem("m5stick-yes-model");

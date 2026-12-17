@@ -59,7 +59,9 @@ The file also carries the device-wide settings: the idle power ladder, the
 click beep and the screen brightness. The default settings are part of the
 flash payload — a LittleFS image built from the repository's
 `data/settings.json` — so installing the firmware installs the settings
-with it. No profile is embedded in the firmware (a stick without a valid
+with it, and the web flasher's Configuration tab rewrites the file on an
+installed stick without re-flashing. No profile is embedded in the firmware
+(a stick without a valid
 settings file keeps working as a Bluetooth keyboard but every key is
 disabled: the screen shows "no settings" and the `[cfg]` line on the
 serial console names the reason), while the power/beep/screen sections
@@ -172,6 +174,16 @@ for QWERTY hosts change its `front.short` key to `"a"`. Control keys (`esc`,
 
 ### Changing the profiles
 
+The easiest path is the flasher page's **Configuration** tab: load a
+`settings.json` (or start from the shipped default, which the page seeds
+into its editor), edit it in the browser, and write it back. The page
+builds the LittleFS image client-side and flashes exactly the data
+partition over Web Serial — the firmware and the Bluetooth pairing are
+untouched, and the stick's actual chip is checked before anything is
+written. The editor pre-validates the file (JSON syntax, schema, profile
+count, the 4096-byte limit); the firmware re-validates it on boot and
+reports its verdict on the `[cfg]` serial line.
+
 The shipped default is the repository's `data/settings.json`: the web
 flasher carries its LittleFS image alongside the firmware, and the CLI
 equivalent is `uploadfs`. Custom profiles are the same file with different
@@ -187,12 +199,13 @@ git checkout data/settings.json         # keep the repo copy at the default
 Both `uploadfs` and a browser re-flash from the [web
 flasher](https://oschwand.github.io/m5stick-yes/) rewrite the whole data
 partition, so either one resets the stick to whatever `data/settings.json`
-holds — flashing the firmware alone leaves the settings in place. The BLE
-bonds survive either way: the NVS partition is never written. To pack and
-flash a settings image from outside the repository, `mklittlefs` from the
-PlatformIO tool directory packs any directory and `esptool.py write_flash`
-writes it at the data-partition offset (C Plus 0x310000 / 896 KB, StickS3
-0x670000 / 1.5 MB).
+holds — flashing the firmware alone leaves the settings in place, and the
+flasher's Configuration tab writes the settings without touching the
+firmware. The BLE bonds survive either way: the NVS partition is never
+written. To pack and flash a settings image from outside the repository,
+`mklittlefs` from the PlatformIO tool directory packs any directory and
+`esptool.py write_flash` writes it at the data-partition offset (C Plus
+0x310000 / 896 KB, StickS3 0x670000 / 1.5 MB).
 
 ## Building
 

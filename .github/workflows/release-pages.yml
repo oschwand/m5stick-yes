@@ -39,8 +39,12 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-pio-
 
+      # littlefs-python backs the web configuration self-check in
+      # sync-firmware.sh: it reads the browser-built settings images back
+      # through the real littlefs C library. Node (also needed by the
+      # self-check) is preinstalled on the runner.
       - name: Install PlatformIO
-        run: pip install platformio
+        run: pip install platformio littlefs-python
 
       - name: Build firmware and stage web flasher artifacts
         run: ./sync-firmware.sh
