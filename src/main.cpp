@@ -72,20 +72,21 @@ constexpr int kBatteryRowY = 62;
 constexpr int kConnectRowY = 102;
 
 // Gesture timing stays in firmware (settings.json maps gestures to keys,
-// not to timings): the hold threshold and the double-press window.
+// not to timings): the hold threshold and the multi-press window.
 constexpr uint32_t kLongPressMs = 500;    // release at or after this is a long press
-constexpr uint32_t kDoublePressMs = 350;  // second press within this of a release is a double
+constexpr uint32_t kDoublePressMs = 350;  // a press within this of a release extends the burst
 constexpr uint32_t kBatteryUpdateMs = 60000;
 
 // Per-button gesture state: press timing for the hold threshold, release
-// timing for the double-press window. A short press fires immediately
-// unless that button's profile configures a double action, in which case
-// it waits kDoublePressMs for a second press first.
+// timing for the multi-press window. `chain` counts the presses of the
+// current burst (1 = single, 2 = double, 3 = the side button's profile
+// switch); `await_next` is the open window in which a further press would
+// extend it.
 struct GestureState {
   uint32_t press_start;
   uint32_t release_ms;
-  bool await_double;
-  bool second_of_double;
+  bool await_next;
+  uint8_t chain;
 };
 GestureState btn_a_state = {};
 GestureState btn_b_state = {};
@@ -185,6 +186,27 @@ void draw_hint_row(const char* prefix, const char* label, int y) {
   M5.Lcd.println(row);
 }
 
+// Active key profile (from /littlefs/settings.json): name on one centered
+// size-1 line, then the three hint rows from its labels. Drawn once by
+// draw_ui() and redrawn in place on every profile switch - the band clear
+// first, so a shorter name or label leaves no stale pixels.
+void draw_profile_rows() {
+  const settings::Profile& profile = settings::profile();
+  char profile_name[24];
+  snprintf(profile_name, sizeof(profile_name), "%.22s", profile.name);
+  M5.Lcd.fillRect(0, 158, M5.Lcd.width(), M5.Lcd.height() - 158, kColorBlack);
+  M5.Lcd.setTextSize(1);
+  M5.Lcd.setTextColor(kColorGray, kColorBlack);
+  M5.Lcd.setCursor((M5.Lcd.width() - M5.Lcd.textWidth(profile_name)) / 2, 162);
+  M5.Lcd.println(profile_name);
+
+  M5.Lcd.setTextSize(2);
+  M5.Lcd.setTextColor(kColorWhite, kColorBlack);
+  draw_hint_row("Big: ", profile.label_tap, 178);
+  draw_hint_row("Hold: ", profile.label_hold, 196);
+  draw_hint_row("Side: ", profile.label_side, 214);
+}
+
 void draw_ui() {
   M5.Lcd.fillScreen(kColorBlack);
   M5.Lcd.setTextColor(kColorWhite, kColorBlack);
@@ -217,17 +239,7 @@ void draw_ui() {
 
   // Active key profile (from /littlefs/settings.json): name on one centered
   // size-1 line, then the three hint rows from its labels.
-  const settings::Profile& profile = settings::profile();
-  char profile_name[24];
-  snprintf(profile_name, sizeof(profile_name), "%.22s", profile.name);
-  M5.Lcd.setCursor((M5.Lcd.width() - M5.Lcd.textWidth(profile_name)) / 2, 162);
-  M5.Lcd.println(profile_name);
-
-  M5.Lcd.setTextSize(2);
-  M5.Lcd.setTextColor(kColorWhite, kColorBlack);
-  draw_hint_row("Big: ", profile.label_tap, 178);
-  draw_hint_row("Hold: ", profile.label_hold, 196);
-  draw_hint_row("Side: ", profile.label_side, 214);
+  draw_profile_rows();
 }
 
 // BLE status row: Bluetooth glyph plus Connected/Waiting, green once linked
@@ -347,35 +359,96 @@ void fire_action(const settings::ButtonActions& actions, settings::Gesture gestu
   }
 }
 
-// Shared per-button gesture detection. Everything fires on release (never
-// on press). A short press fires immediately unless the profile configures
-// a double action for the button, in which case the short press waits out
-// the double-press window first; a second press starting inside the window
-// makes the gesture a double, firing on the second release regardless of
-// how long that press is held.
-void run_button(const m5::Button_Class& btn, GestureState& state,
-                const settings::ButtonActions& actions, bool connected, bool beep_on_short) {
-  if (btn.wasPressed()) {
-    state.press_start = millis();
-    if (state.await_double) {
-      state.await_double = false;
-      state.second_of_double = true;
-    }
-  } else if (btn.wasReleased()) {
-    if (state.second_of_double) {
-      state.second_of_double = false;
-      fire_action(actions, settings::Gesture::kDouble, connected, false);
-    } else if (millis() - state.press_start >= kLongPressMs) {
-      fire_action(actions, settings::Gesture::kLong, connected, false);
-    } else if (actions.count[static_cast<uint8_t>(settings::Gesture::kDouble)] > 0) {
-      state.await_double = true;
-      state.release_ms = millis();
-    } else {
-      fire_action(actions, settings::Gesture::kShort, connected, beep_on_short);
-    }
-  } else if (state.await_double && millis() - state.release_ms >= kDoublePressMs) {
-    state.await_double = false;
+// Profile-switch feedback: the display inverts for a moment while a
+// two-tone chirp plays - the big button's click is a single tone, so the
+// switch is instantly distinguishable by ear, and the low-then-high pair
+// reads as "next". Both honor the beep section's enabled switch; the
+// flash alone carries the signal when the beep is muted.
+void switch_feedback() {
+  const settings::BeepSettings& beep = settings::beep();
+  M5.Lcd.invertDisplay(true);
+  if (beep.enabled) {
+    M5.Speaker.tone(beep.freq_hz / 2, 40);
+    delay(50);
+    M5.Speaker.tone(beep.freq_hz, 55);
+    delay(65);
+  } else {
+    delay(90);
+  }
+  M5.Lcd.invertDisplay(false);
+}
+
+// The side button's triple press: advance to the next profile (wrapping),
+// persist the choice in NVS, repaint the profile rows and confirm the
+// switch with the flash-and-chirp feedback (the rows are drawn before the
+// flash, so the new state is what inverts and settles back in). Purely
+// device-side - no keys are sent, so it also works while BLE is
+// disconnected; a blank screen has already been woken by the presses.
+void switch_profile() {
+  const size_t index = settings::select_next_profile();
+  draw_profile_rows();
+  switch_feedback();
+  Serial.printf("[cfg] profile %u of %u \"%s\"\n", (unsigned)index + 1,
+                (unsigned)settings::profile_count(), settings::profile().name);
+}
+
+// Fire the gesture a completed burst of `chain` presses resolves to: 1 is
+// the profile's short sequence (with its click beep), 2 its double
+// sequence, 3 the hardcoded profile switch. An unconfigured sequence is
+// the existing "disabled gesture" case - fire_action sends nothing.
+void fire_chain(const settings::ButtonActions& actions, uint8_t chain, bool connected,
+                bool beep_on_short) {
+  if (chain == 3) {
+    switch_profile();
+  } else if (chain == 1) {
     fire_action(actions, settings::Gesture::kShort, connected, beep_on_short);
+  } else {
+    fire_action(actions, settings::Gesture::kDouble, connected, false);
+  }
+}
+
+// Shared per-button gesture detection. Everything fires on release (never
+// on press). A burst of N presses resolves to the N-th gesture: the first
+// press held past kLongPressMs fires the long gesture immediately (a long
+// press never continues a burst), a release at the button's max_chain
+// fires right away, and any earlier release waits out kDoublePressMs for a
+// further press first. The window only opens while a longer gesture could
+// still follow, so single presses stay instant unless the button has more
+// to detect. max_chain is 1 normally, 2 when the profile configures a
+// double action, and 3 for the side button with more than one profile -
+// chain 3 is then the profile switch, not a key sequence from the file (a
+// per-profile binding could strand the user in a profile without it).
+void run_button(const m5::Button_Class& btn, GestureState& state,
+                const settings::ButtonActions& actions, bool connected, bool beep_on_short,
+                uint8_t max_chain) {
+  if (btn.wasPressed()) {
+    if (state.await_next) {
+      state.await_next = false;
+      ++state.chain;
+    } else {
+      state.chain = 1;
+    }
+    state.press_start = millis();
+  } else if (btn.wasReleased()) {
+    if (state.chain == 0) {
+      return;  // release without a seen press (e.g. held across boot)
+    }
+    if (state.chain == 1 && millis() - state.press_start >= kLongPressMs) {
+      state.chain = 0;
+      fire_action(actions, settings::Gesture::kLong, connected, false);
+    } else if (state.chain >= max_chain) {
+      const uint8_t chain = state.chain;
+      state.chain = 0;
+      fire_chain(actions, chain, connected, beep_on_short);
+    } else {
+      state.await_next = true;
+      state.release_ms = millis();
+    }
+  } else if (state.await_next && millis() - state.release_ms >= kDoublePressMs) {
+    state.await_next = false;
+    const uint8_t chain = state.chain;
+    state.chain = 0;
+    fire_chain(actions, chain, connected, beep_on_short);
   }
 }
 
@@ -770,14 +843,22 @@ void loop() {
     push_battery_level();
   }
 
-  // The two buttons run the profile's gesture maps (front = BtnA, side =
-  // BtnB): short, long and double all fire on release; the front button's
-  // short press carries the click beep. The double-press window only opens
-  // when that button's profile configures a double action, so a plain
-  // single press on the shipped profile stays instant.
+  // The two buttons run the active profile's gesture maps (front = BtnA,
+  // side = BtnB): short, long and double all fire on release; the front
+  // button's short press carries the click beep. The multi-press window
+  // only opens when a longer gesture could follow - a configured double,
+  // or the side button's triple-press profile switch (active only with
+  // more than one profile) - so a plain single press stays instant
+  // otherwise.
   const settings::Profile& profile = settings::profile();
-  run_button(M5.BtnA, btn_a_state, profile.front, connected, true);
-  run_button(M5.BtnB, btn_b_state, profile.side, connected, false);
+  const uint8_t front_chain =
+      profile.front.count[static_cast<uint8_t>(settings::Gesture::kDouble)] > 0 ? 2 : 1;
+  const uint8_t side_chain =
+      settings::profile_count() > 1
+          ? 3
+          : (profile.side.count[static_cast<uint8_t>(settings::Gesture::kDouble)] > 0 ? 2 : 1);
+  run_button(M5.BtnA, btn_a_state, profile.front, connected, true, front_chain);
+  run_button(M5.BtnB, btn_b_state, profile.side, connected, false, side_chain);
 
   delay(10);
 }

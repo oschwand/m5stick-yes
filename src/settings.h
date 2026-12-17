@@ -7,17 +7,21 @@
 // and screen brightness as data. One JSON document, settings.json at the
 // root of the LittleFS data partition, holds any number of named profiles
 // - each mapping the two buttons' three gestures ("front"/"side", each
-// "short"/"long"/"double") to paced key sequences; the first profile is
-// the one the buttons run - plus the device-wide "power", "beep" and
-// "screen" sections. The settings travel with the firmware, not inside
-// it: the flashers write the LittleFS image built from the repo's
-// data/settings.json (CLI `pio run -t uploadfs`, or the web flasher's
-// data-partition part). The profiles have no embedded default - with no
-// valid settings file every gesture is disabled, the screen says "no
-// settings" and the [cfg] serial line names the reason - while the
-// power/beep/screen sections fall back to built-in values (the
+// "short"/"long"/"double") to paced key sequences - plus the device-wide
+// "power", "beep" and "screen" sections. The settings travel with the
+// firmware, not inside it: the flashers write the LittleFS image built
+// from the repo's data/settings.json (CLI `pio run -t uploadfs`, or the
+// web flasher's data-partition part). The profiles have no embedded
+// default - with no valid settings file every gesture is disabled, the
+// screen says "no settings" and the [cfg] serial line names the reason -
+// while the power/beep/screen sections fall back to built-in values (the
 // pre-settings firmware constants) so a stick without a file still blanks,
 // sleeps and beeps on its own. See the README for the file format.
+//
+// The active profile is not necessarily the file's first one: the stick
+// remembers the chosen index in NVS (one number) and the side button's
+// triple press advances it, so several profiles in one file are usable
+// without rewriting it. The file's order is the cycle order.
 //
 // There is no layout translation anywhere: a profile names the exact keys
 // to transmit and the host keyboard layout applies on top, as with any HID
@@ -89,8 +93,9 @@ struct PowerSettings {
   uint16_t poweroff_s;    // full power-off; only the power button or USB revive
 };
 
-// Big-button click feedback. Built-in defaults are the old CLICK_BEEP_*
-// constants.
+// Click feedback: the big button's single-tone chirp and the profile
+// switch's two-tone chirp both derive from this section. Built-in
+// defaults are the old CLICK_BEEP_* constants.
 struct BeepSettings {
   bool enabled;
   uint16_t freq_hz;
@@ -105,17 +110,29 @@ struct ScreenSettings {
   uint8_t brightness;
 };
 
-// Mount LittleFS, parse /littlefs/settings.json and select the profile the
-// buttons run (the first one). Logs one [cfg] line to Serial. Call from
-// setup() before anything else here: it always leaves a valid profile -
-// with no usable file, a synthetic "no settings" profile whose every
-// gesture is disabled - and never writes to the filesystem (the flashers
-// own its contents). power()/beep()/screen() keep their built-in fallbacks
-// when the file is absent or leaves a section unconfigured.
+// Mount LittleFS, parse /littlefs/settings.json, read the NVS-remembered
+// active profile index and clamp it to the file's profile count. Logs one
+// [cfg] line to Serial. Call from setup() before anything else here: it
+// always leaves a valid profile - with no usable file, a synthetic "no
+// settings" profile whose every gesture is disabled - and never writes to
+// the filesystem (the flashers own its contents; the NVS number is only
+// ever written by select_next_profile). power()/beep()/screen() keep their
+// built-in fallbacks when the file is absent or leaves a section
+// unconfigured.
 void init();
 
-// The profile the buttons run (the first profile in the file).
+// The profile the buttons run: the NVS-remembered index into the parsed
+// file (the first profile after a fresh flash, since NVS starts at 0).
 const Profile& profile();
+
+// Number of profiles in the parsed file (>= 1 after init()).
+size_t profile_count();
+
+// Advance the active profile to the next one, wrapping around, and
+// persist the choice in NVS (namespace "m5yes", key "profile": a single
+// uint8, nothing else). Returns the new active index. A single-profile
+// file is a no-op that writes nothing.
+size_t select_next_profile();
 
 // The device-wide sections, with built-in fallbacks when unconfigured.
 const PowerSettings& power();

@@ -54,7 +54,9 @@ driven the same way. The exact keys are listed under Key profiles.
 The key mapping is data, not firmware: a JSON file named `settings.json` at
 the root of the stick's LittleFS data partition holds any number of named
 profiles, each mapping the two buttons' three gestures (short press, long
-press, double press) to key sequences; the first profile is the one in use.
+press, double press) to key sequences; the active profile is the one in
+use — remembered in NVS and advanced by a triple press on the side button
+(see below), otherwise the file's first one.
 The file also carries the device-wide settings: the idle power ladder, the
 click beep and the screen brightness. The default settings are part of the
 flash payload — a LittleFS image built from the repository's
@@ -76,15 +78,35 @@ and beeps on its own.
 | Side button, short press | on release | `ctrl+b`, `g`, `b`, `enter` (Herdr: go to the agent asking for user confirmation) |
 | Side button, long press | on release | disabled (empty) |
 | Side button, double press | on the second release | disabled (empty) |
+| Side button, triple press | on the third release | next profile (device action, see below) |
 
 Every action fires when the button is released, never on press, so nothing
-is sent while the button is still being held. A double press is a second
-press starting within 350 ms of the first release, and it fires on the
-second release however long that press is held. An empty or missing
-sequence in the profile disables the gesture. Configuring a double-press
-action delays that button's single press by the 350 ms double-press window
-(the window only opens when a double action exists, so the shipped
-profile's single presses stay instant).
+is sent while the button is still being held. A run of quick presses is
+detected as one gesture: a press starting within 350 ms of the previous
+release extends the run, which fires on its last release however long that
+press is held (a first press held 500 ms or more fires the long gesture
+immediately instead and ends the run). An empty or missing sequence in the
+profile disables the gesture. The multi-press window only opens while a
+longer gesture could still follow, so single presses stay instant unless
+the button has more to detect.
+
+**Switching profiles on the device:** a triple press on the side button
+advances to the next profile, wrapping around to the first; the file's
+order is the cycle order. Every switch confirms itself: the screen
+inverts for a moment and a two-tone chirp plays (the big button's click
+is a single tone, so the two are distinguishable by ear; with the beep
+muted the flash alone carries it). The binding is firmware, not part of
+the settings file: it is active whenever the file holds more than one profile
+(so a single-profile stick keeps instant single presses), it works
+whether or not Bluetooth is connected, and it cannot be missing from a
+profile you switch into. The chosen profile is remembered in the stick's
+NVS as one number — it survives reboots, firmware re-flashes and the web
+flasher's settings writes (neither web tab touches NVS), and if a
+rewritten settings file has fewer profiles the number clamps to its last
+one. The screen repaints the profile name and key hints on every switch,
+and the `[cfg]` line on the serial console reports it. Note the trade-off:
+with two or more profiles the side button's single press is delayed by
+the 350 ms window, exactly like any configured double action.
 
 ### File format
 
@@ -135,11 +157,13 @@ profile's single presses stay instant).
   motion-wakeable deep sleep, `poweroff` powers the stick off fully (only
   the power button or plugging USB revive it). `0` disables a stage;
   missing fields keep the built-in defaults (10 s / 60 s / off).
-- `beep`: the big-button click feedback - `enabled` (boolean), `freq` in
+- `beep`: the click feedback - `enabled` (boolean), `freq` in
   Hz, `duration` in ms, `volume` 0-255. Defaults: on, 3200 Hz, 60 ms, 128.
 - `screen`: `brightness`, 0-100. Default 16 on the C Plus (12 on the
   StickS3 when the field is absent).
-- `profiles`: the first profile is the one in use. Up to 16 profiles, 16
+- `profiles`: the active profile is the one the buttons run — the stick
+  remembers the chosen index in NVS (a triple press on the side button
+  advances it; a fresh flash starts at the first). Up to 16 profiles, 16
   steps per action and 4096 bytes per file.
 - `front` and `side`: the big and the side button, each with `short`,
   `long` and `double` gesture sequences. Each step has a `key` and
@@ -178,11 +202,13 @@ The easiest path is the flasher page's **Configuration** tab: load a
 `settings.json` (or start from the shipped default, which the page seeds
 into its editor), edit it in the browser, and write it back. The page
 builds the LittleFS image client-side and flashes exactly the data
-partition over Web Serial — the firmware and the Bluetooth pairing are
-untouched, and the stick's actual chip is checked before anything is
-written. The editor pre-validates the file (JSON syntax, schema, profile
-count, the 4096-byte limit); the firmware re-validates it on boot and
-reports its verdict on the `[cfg]` serial line.
+partition over Web Serial — the firmware, the Bluetooth pairing and the
+stick's remembered profile are untouched, and the stick's actual chip is
+checked before anything is written. The editor pre-validates the file
+(JSON syntax, schema, profile count, the 4096-byte limit); the firmware
+re-validates it on boot and reports its verdict on the `[cfg]` serial
+line. Switching between the profiles already on the stick needs no write
+at all: a triple press on the side button cycles them.
 
 The shipped default is the repository's `data/settings.json`: the web
 flasher carries its LittleFS image alongside the firmware, and the CLI

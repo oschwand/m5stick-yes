@@ -3,6 +3,7 @@
 #include <ArduinoJson.h>
 #include <BleKeyboard.h>
 #include <LittleFS.h>
+#include <Preferences.h>
 #include <esp_partition.h>
 #include <stdio.h>
 #include <string.h>
@@ -16,6 +17,14 @@ namespace {
 // path and every exists()/open() would fail.
 constexpr const char* kConfigPath = "/settings.json";
 constexpr size_t kNoteLen = 96;  // reason/warning text carried to the [cfg] line
+
+// The active profile index lives in NVS as one number - nothing else. A
+// missing namespace (fresh flash, or the whole chip was erased) reads back
+// 0, i.e. the file's first profile. NVS is never touched by the flashers
+// (the web tabs write only their own flash regions), so the choice
+// survives reboots, firmware re-flashes and settings rewrites alike.
+constexpr const char* kNvsNamespace = "m5yes";
+constexpr const char* kNvsProfileKey = "profile";
 
 // Key names accepted in a step's "key" field, mapped to the BLE keyboard
 // library's KEY_* usage codes. "f1".."f24" are parsed instead of tabulated.
@@ -54,10 +63,11 @@ const ModNameEntry kModNameEntries[] = {
 
 // Parsed state. init() guarantees g_profile_count >= 1; a failed parse
 // leaves it at 0 until init() installs the synthetic no-settings profile.
-// The first profile is the one the buttons run (there is no "active"
-// field in the schema).
+// g_active_profile indexes into it: 0 on a fresh flash, then whatever the
+// side button's triple press last selected.
 Profile g_profiles[kMaxProfiles];
 size_t g_profile_count = 0;
+size_t g_active_profile = 0;
 
 // Device-wide sections with built-in fallbacks (the pre-settings firmware
 // values), used whenever the file leaves a field or the whole file out.
@@ -614,14 +624,28 @@ void init() {
     }
   }
 
+  // The remembered active profile, clamped to the file (a rewritten file
+  // with fewer profiles lands on its last one; the stale NVS value itself
+  // is only rewritten by the next switch). Not read on the no-settings
+  // path - the synthetic profile is always index 0.
+  if (from_file) {
+    Preferences prefs;
+    prefs.begin(kNvsNamespace, true);
+    g_active_profile = prefs.getUChar(kNvsProfileKey, 0);
+    prefs.end();
+    if (g_active_profile >= g_profile_count) {
+      g_active_profile = g_profile_count - 1;
+    }
+  }
+
   char line[192];
   if (from_file) {
     if (note[0] != '\0') {  // parsed, with a warning (e.g. "no actions configured")
       snprintf(line, sizeof(line), "[cfg] file (%s): %u profile(s), active \"%s\"", note,
-               (unsigned)g_profile_count, g_profiles[0].name);
+               (unsigned)g_profile_count, g_profiles[g_active_profile].name);
     } else {
       snprintf(line, sizeof(line), "[cfg] file: %u profile(s), active \"%s\"",
-               (unsigned)g_profile_count, g_profiles[0].name);
+               (unsigned)g_profile_count, g_profiles[g_active_profile].name);
     }
   } else {
     snprintf(line, sizeof(line), "[cfg] no settings (%s) - all keys disabled", note);
@@ -630,7 +654,23 @@ void init() {
 }
 
 const Profile& profile() {
-  return g_profiles[0];
+  return g_profiles[g_active_profile];
+}
+
+size_t profile_count() {
+  return g_profile_count;
+}
+
+size_t select_next_profile() {
+  if (g_profile_count <= 1) {
+    return g_active_profile;  // nothing to cycle: no write, no wear
+  }
+  g_active_profile = (g_active_profile + 1) % g_profile_count;
+  Preferences prefs;
+  prefs.begin(kNvsNamespace, false);
+  prefs.putUChar(kNvsProfileKey, static_cast<uint8_t>(g_active_profile));
+  prefs.end();
+  return g_active_profile;
 }
 
 const PowerSettings& power() {
